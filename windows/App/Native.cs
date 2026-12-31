@@ -1,0 +1,198 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
+
+namespace DesktopPager;
+
+[StructLayout(LayoutKind.Sequential)] public struct NativePoint { public int X, Y; }
+[StructLayout(LayoutKind.Sequential)] public struct NativeRect { public int Left, Top, Right, Bottom; }
+
+internal static class Native
+{
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(nint h, nint after, int x, int y, int w, int c, uint flags);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] public static extern nint SetWindowLongPtr(nint h, int index, nint value);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint h, int index);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint FindWindow(string cls, string? name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint h, StringBuilder s, int n);
+    [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] public static extern bool IsWindow(nint h);
+    [DllImport("user32.dll")] public static extern bool GetCursorPos(out NativePoint p);
+    [DllImport("user32.dll")] public static extern int SetWindowRgn(nint h, nint region, bool redraw);
+    [DllImport("gdi32.dll")] public static extern nint CreateRectRgn(int l, int t, int r, int b);
+    [DllImport("gdi32.dll")] public static extern int CombineRgn(nint to, nint a, nint b, int mode);
+    [DllImport("gdi32.dll")] public static extern bool DeleteObject(nint o);
+
+    public delegate void WinEvent(nint hook, uint ev, nint hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEvent proc, uint pid, uint tid, uint flags);
+
+    [DllImport("user32.dll")] private static extern nint CreatePopupMenu();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(nint m, uint flags, nint id, string? text);
+    [DllImport("user32.dll")] private static extern bool DestroyMenu(nint m);
+    [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(nint m, uint flags, int x, int y, nint h, nint p);
+    [DllImport("user32.dll")] private static extern bool PostMessage(nint h, uint msg, nint w, nint l);
+
+    [StructLayout(LayoutKind.Sequential)] private struct AppBar { public int Size; public nint Hwnd; public uint Message, Edge; public NativeRect Rect; public nint Param; }
+    [DllImport("shell32.dll")] private static extern nint SHAppBarMessage(uint msg, ref AppBar data);
+
+    public const int ExStyle = -20, Owner = -8;
+    public static readonly nint Bottom = 1;
+    /// <summary>大きさも場所も変えず、前にも出さない。</summary>
+    public const uint Stay = 0x13;
+
+    public static string ClassOf(nint h) { var s = new StringBuilder(64); GetClassName(h, s, 64); return s.ToString(); }
+    /// <summary>「デスクトップの表示」の間は、このどちらかが一番前になる。</summary>
+    public static bool IsDesktop(nint h) => ClassOf(h) is "Progman" or "WorkerW";
+
+    /// <summary>自動で隠すタスクバーか、下にあるか、その高さ（画面の点）。</summary>
+    public static (bool Hides, bool AtBottom, int Height) Taskbar()
+    {
+        var d = new AppBar { Size = Marshal.SizeOf<AppBar>() };
+        var hides = ((int)SHAppBarMessage(4, ref d) & 1) != 0;
+        SHAppBarMessage(5, ref d);
+        return (hides, d.Edge == 3, d.Rect.Bottom - d.Rect.Top);
+    }
+
+    /// <summary>クリックで動くが、入力の相手（一番前の窓）は変えず、タスクバーや Alt+Tab にも出さない。</summary>
+    public static void MakeQuiet(Avalonia.Controls.Window w, bool takesFocus = false)
+    {
+        var h = w.Handle();
+        SetWindowLongPtr(h, ExStyle, GetWindowLongPtr(h, ExStyle) & ~0x40000 | 0x80 | (takesFocus ? 0 : 0x08000000));
+        if (!takesFocus) Avalonia.Controls.Win32Properties.AddWndProcHookCallback(w, NoActivate);
+    }
+
+    /// <summary>クリックされても、入力の相手を今の窓のままにする（WM_MOUSEACTIVATE に「切り替えない」と答える）。</summary>
+    private static nint NoActivate(nint h, uint message, nint w, nint l, ref bool handled)
+    {
+        if (message != 0x21) return 0;
+        handled = true;
+        return 3;
+    }
+
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint h, out uint pid);
+    public static bool IsMine(nint h) { GetWindowThreadProcessId(h, out var pid); return pid == Environment.ProcessId; }
+
+    public sealed record MenuItem(string? Text, Action? Run = null, IReadOnlyList<MenuItem>? Children = null, bool Enabled = true);
+
+    /// <summary>右クリックのメニュー。選ばれたものを返す。</summary>
+    public static Action? Menu(nint owner, IReadOnlyList<MenuItem> items)
+    {
+        var runs = new List<Action?>();
+        var made = new List<nint>();
+        nint Build(IReadOnlyList<MenuItem> list)
+        {
+            var m = CreatePopupMenu();
+            foreach (var i in list)
+            {
+                if (i.Text is null) { AppendMenu(m, 0x800, 0, null); continue; }
+                // & はメニューでは下線の印になるので、2つ重ねる
+                var text = i.Text.Replace("&", "&&");
+                if (i.Children is { } sub) { AppendMenu(m, 0x10, Build(sub), text); continue; }
+                runs.Add(i.Run);
+                AppendMenu(m, i.Enabled ? 0u : 1u, runs.Count, text);
+            }
+            made.Add(m);
+            return m;
+        }
+        var menu = Build(items);
+        GetCursorPos(out var p);
+        // 先に前へ出しておかないと、外をクリックしてもメニューが閉じない
+        SetForegroundWindow(owner);
+        var id = TrackPopupMenuEx(menu, 0x102, p.X, p.Y, owner, 0);
+        PostMessage(owner, 0, 0, 0);
+        DestroyMenu(menu);
+        return id > 0 ? runs[id - 1] : null;
+    }
+
+    // シェル（エクスプローラー）の部品
+
+    [DllImport("ole32.dll")] public static extern int RegisterDragDrop(nint h, IDropTarget target);
+    [DllImport("ole32.dll")] public static extern int RevokeDragDrop(nint h);
+    [DllImport("shell32.dll")] public static extern int SHDoDragDrop(nint h, nint data, nint source, uint allowed, out uint effect);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHCreateItemFromParsingName(string path, nint bind, in Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
+
+    public static IShellItem? Item(string path) =>
+        SHCreateItemFromParsingName(path, 0, typeof(IShellItem).GUID, out var item) == 0 ? item : null;
+
+    /// <summary>エクスプローラーの設定（拡張子を出すかどうか）に合わせた名前。</summary>
+    public static string? DisplayName(IShellItem item)
+    {
+        if (item.GetDisplayName(0, out var p) != 0) return null;
+        try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct Info { public uint Attributes; public FILETIME Created, Read, Written; public uint Volume, SizeHigh, SizeLow, Links, High, Low; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint CreateFile(string name, uint access, uint share, nint sec, uint mode, uint flags, nint template);
+    [DllImport("kernel32.dll")] private static extern bool GetFileInformationByHandle(nint h, out Info info);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(nint h);
+
+    /// <summary>名前が変わっても同じままの番号。中身は開かず、番号だけを見る。</summary>
+    public static ulong? Number(string path)
+    {
+        var h = CreateFile(path, 0, 7, 0, 3, 0x02200000, 0);
+        if (h == -1) return null;
+        try { return GetFileInformationByHandle(h, out var i) ? ((ulong)i.High << 32 | i.Low) ^ ((ulong)i.Volume << 24) : null; }
+        finally { CloseHandle(h); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct BitmapHeader { public int Size, Width, Height; public short Planes, Bits; public int Compression, Image, X, Y, Used, Important; }
+    [StructLayout(LayoutKind.Sequential)] private struct Bitmap { public int Type, Width, Height, Stride; public short Planes, Bits; public nint Data; }
+    [DllImport("gdi32.dll", EntryPoint = "GetObjectW")] private static extern int GetObject(nint o, int size, out Bitmap b);
+    [DllImport("gdi32.dll")] private static extern int GetDIBits(nint dc, nint bitmap, uint start, uint lines, byte[] bits, ref BitmapHeader info, uint usage);
+    [DllImport("user32.dll")] private static extern nint GetDC(nint h);
+    [DllImport("user32.dll")] private static extern int ReleaseDC(nint h, nint dc);
+
+    /// <summary>写真などは中身の縮小、ほかはいつものアイコン。</summary>
+    public static (int Width, int Height, byte[] Pixels)? Picture(string path, int size)
+    {
+        if (Item(path) is not IShellItemImageFactory factory) return null;
+        // 大きさが足りないアイコンも、引き伸ばさず中央に置かれないよう、ぴったりの大きさで受け取る
+        if (factory.GetImage(new NativePoint { X = size, Y = size }, 0, out var bitmap) != 0) return null;
+        try
+        {
+            GetObject(bitmap, Marshal.SizeOf<Bitmap>(), out var b);
+            var info = new BitmapHeader { Size = 40, Width = b.Width, Height = -b.Height, Planes = 1, Bits = 32 };
+            var pixels = new byte[b.Width * b.Height * 4];
+            var dc = GetDC(0);
+            try { if (GetDIBits(dc, bitmap, 0, (uint)b.Height, pixels, ref info, 0) == 0) return null; } finally { ReleaseDC(0, dc); }
+            // 透明の情報を持たない画像は、全部不透明として扱う
+            var plain = true;
+            for (var i = 3; i < pixels.Length && plain; i += 4) plain = pixels[i] == 0;
+            if (plain) for (var i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+            return (b.Width, b.Height, pixels);
+        }
+        finally { DeleteObject(bitmap); }
+    }
+}
+
+[ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellItem
+{
+    [PreserveSig] int BindToHandler(nint bind, in Guid handler, in Guid iid, out nint result);
+    [PreserveSig] int GetParent(out nint parent);
+    [PreserveSig] int GetDisplayName(uint kind, out nint name);
+}
+
+[ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellItemImageFactory
+{
+    [PreserveSig] int GetImage(NativePoint size, uint flags, out nint bitmap);
+}
+
+[ComImport, Guid("00000122-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IDropTarget
+{
+    [PreserveSig] int DragEnter(nint data, uint keys, NativePoint p, ref uint effect);
+    [PreserveSig] int DragOver(uint keys, NativePoint p, ref uint effect);
+    [PreserveSig] int DragLeave();
+    [PreserveSig] int Drop(nint data, uint keys, NativePoint p, ref uint effect);
+}
+
+[ComImport, Guid("4657278B-411B-11D2-839A-00C04FD918D0"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IDropTargetHelper
+{
+    [PreserveSig] int DragEnter(nint h, nint data, in NativePoint p, uint effect);
+    [PreserveSig] int DragLeave();
+    [PreserveSig] int DragOver(in NativePoint p, uint effect);
+    [PreserveSig] int Drop(nint data, in NativePoint p, uint effect);
+}

@@ -1,0 +1,212 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform;
+using Avalonia.Threading;
+
+namespace DesktopPager;
+
+/// <summary>右端から出るパネルと、画面の両端の矢印、ドラッグ中だけ上に出すページの一覧。</summary>
+internal sealed class Edge
+{
+    public const double Width = 300;
+    private const double Room = 16, ArrowWidth = 62, StripHeight = 50;
+    private readonly PagerModel _model;
+    private readonly PagesPanel _view;
+    private readonly Window _panel, _strip;
+    private readonly Border _stripBack = new() { BorderThickness = new(0, 0, 0, 1) };
+    private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly (int Step, Window Window, Border Face)[] _arrows;
+    private readonly List<object> _keep = []; // ドロップの受け口は、使っている間ずっと持っておく
+    private DateTime _closedAt;
+    private bool _showsArrows, _showsStrip;
+
+    public bool IsOpen { get; private set; }
+    public nint Handle => _panel.Handle();
+    public event Action? Changed;
+
+    public Edge(PagerModel model)
+    {
+        _model = model;
+        _view = new(model, Close) { RenderTransform = Look.Shift(Width + 60, 0), Transitions = [Look.Moves(400)] };
+        _panel = Look.Glass(_view, true);
+        _panel.ShowActivated = true;
+        _panel.Opened += (_, _) => { Native.MakeQuiet(_panel, takesFocus: true); Watch(_panel, _view.Find); };
+        _panel.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { if (model.Editing is null) Close(); else model.Edit(null); }
+            else if (e.Source is not TextBox && e.Key is Key.Left or Key.Right && model.Editing is null) model.Step(e.Key == Key.Left ? -1 : 1);
+            else return;
+            e.Handled = true;
+        };
+
+        _stripBack.Child = _chips;
+        _stripBack.Set(Border.BackgroundProperty, "PanelBrush").Set(Border.BorderBrushProperty, "LineBrush");
+        _stripBack.RenderTransform = Look.Shift(0, -StripHeight - 6);
+        _stripBack.Transitions = [Look.Moves(300)];
+        _strip = Look.Glass(_stripBack, true);
+        _strip.Opened += (_, _) => { Native.MakeQuiet(_strip); Watch(_strip, FindChip); };
+
+        _arrows = new[] { -1, 1 }.Select(step =>
+        {
+            var mark = Look.Mark(step < 0 ? Look.Left : Look.Right, 1.9, null);
+            mark.Stroke = Brushes.White;
+            mark.RenderTransform = new ScaleTransform(1.35, 1.35);
+            var face = new Border
+            {
+                Width = 34, Height = 96, CornerRadius = new(12), BorderThickness = new(1), BorderBrush = Brush.Parse("#40FFFFFF"), Background = Brush.Parse("#73202226"),
+                Child = mark, HorizontalAlignment = step < 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, Margin = new(6, 0), Opacity = 0, Cursor = new(StandardCursorType.Hand),
+                Transitions = [Look.Number(Visual.OpacityProperty, 200), Look.Number(Layoutable.WidthProperty, 250)],
+            };
+            face.SetValue(Avalonia.Automation.AutomationProperties.NameProperty, step < 0 ? "前のページ" : "次のページ");
+            var window = Look.Glass(face, true);
+            window.Opened += (_, _) =>
+            {
+                Native.MakeQuiet(window);
+                Watch(window, _ => new($"矢印{step}", () => model.Move(model.Dragging!, model.Board.Page.Id), () => model.Step(step), Repeats: true));
+            };
+            face.PointerEntered += (_, _) => face.Width = 48;
+            face.PointerExited += (_, _) => face.Width = 34;
+            face.PointerPressed += (_, e) => { if (e.GetCurrentPoint(face).Properties.IsLeftButtonPressed) model.Step(step); };
+            return (step, window, face);
+        }).ToArray();
+        model.Changed += Refresh;
+    }
+
+    private void Watch(Window w, Func<PixelPoint, DropSpot?> find) => _keep.Add(new DropWindow(w.Handle(), _model, find));
+
+    private DropSpot? FindChip(PixelPoint p)
+    {
+        for (var n = 0; n < _chips.Children.Count && n < _model.Board.Pages.Count; n++)
+        {
+            var at = _chips.Children[n].PointToClient(p);
+            if (at.X < -4 || at.X > _chips.Children[n].Bounds.Width + 4) continue;
+            var (index, id) = (n, _model.Board.Pages[n].Id);
+            // 画面の一番上まで受け取る
+            return new($"一覧{id}", () => _model.Move(_model.Dragging!, id), () => _model.Go(index));
+        }
+        return null;
+    }
+
+    private Screen? Main => _panel.Screens.Primary ?? _panel.Screens.All.FirstOrDefault();
+
+    /// <summary>ほかのアプリやデスクトップが前に出たら（＝外をクリックしたら）閉じる。自分のアイコンや矢印を触っている間は、開いたままにする。</summary>
+    public void Outside(nint front)
+    {
+        if (!IsOpen || front == 0 || Native.IsMine(front)) return;
+        _closedAt = DateTime.UtcNow;
+        Close();
+    }
+
+    public void ClickedIcon()
+    {
+        // アイコンを押した時には、もう「外をクリック」で閉じている。続けて開き直さない
+        if (DateTime.UtcNow - _closedAt < TimeSpan.FromMilliseconds(400)) return;
+        Toggle();
+    }
+
+    public void Toggle() { if (IsOpen) Close(); else Open(); }
+
+    public void Open()
+    {
+        if (Main is not { } screen) return;
+        var (area, s) = (screen.WorkingArea, screen.Scaling);
+        _panel.Width = Width + 8 + Room;
+        _panel.Height = area.Height / s;
+        _panel.Position = new((int)(area.Right - _panel.Width * s), area.Y);
+        IsOpen = true;
+        _panel.Show();
+        _panel.Position = new((int)(area.Right - _panel.Width * s), area.Y);
+        _panel.Activate();
+        Dispatcher.UIThread.Post(() => { if (IsOpen) _view.RenderTransform = Look.Shift(0, 0); }, DispatcherPriority.Loaded);
+        Refresh();
+        Changed?.Invoke();
+    }
+
+    public void Close()
+    {
+        if (!IsOpen) return;
+        IsOpen = false;
+        _model.Edit(null);
+        _view.RenderTransform = Look.Shift(Width + 60, 0);
+        DispatcherTimer.RunOnce(() => { if (!IsOpen) _panel.Hide(); }, TimeSpan.FromMilliseconds(420));
+        Refresh();
+        Changed?.Invoke();
+    }
+
+    private void Refresh()
+    {
+        _view.Refresh();
+        var drags = _model.Dragging is not null;
+        ShowArrows((IsOpen || drags) && _model.IsShowing);
+        ShowStrip(drags);
+        foreach (var (step, _, face) in _arrows)
+        {
+            var over = _model.Hover == $"矢印{step}";
+            face.Background = Brush.Parse(over ? "#B0202226" : "#73202226");
+            if (drags) face.Width = over ? 48 : 34;
+        }
+        if (!drags) return;
+        var pages = _model.Board.Pages;
+        while (_chips.Children.Count > pages.Count) _chips.Children.RemoveAt(pages.Count);
+        while (_chips.Children.Count < pages.Count) _chips.Children.Add(Chip());
+        var width = Math.Min(180, ((Main?.Bounds.Width ?? 1024) / (Main?.Scaling ?? 1) - 24) / pages.Count - 8);
+        for (var n = 0; n < pages.Count; n++)
+        {
+            var chip = (Border)_chips.Children[n];
+            var row = (StackPanel)chip.Child!;
+            var over = _model.Hover == $"一覧{pages[n].Id}";
+            chip.Width = width;
+            ((Border)row.Children[0]).Background = Look.Brush(pages[n].Color);
+            var text = (TextBlock)row.Children[1];
+            (text.Text, text.MaxWidth) = (pages[n].Name, Math.Max(width - 40, 10));
+            chip.RenderTransform = Look.Zoom(over ? 1.05 : 1);
+            chip.BorderThickness = new(over ? 2 : 1);
+            chip.Set(Border.BackgroundProperty, n == _model.Board.Current ? "ChosenBrush" : "HoverBrush");
+            if (over) chip.BorderBrush = Look.Brush(pages[n].Color); else chip.Set(Border.BorderBrushProperty, "EdgeBrush");
+        }
+    }
+
+    private static Border Chip() => new()
+    {
+        Height = 38, CornerRadius = new(9), Transitions = [Look.Moves(250)],
+        Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, HorizontalAlignment = HorizontalAlignment.Center, Children = { Look.Dot(), Look.Text(bold: true) } },
+    };
+
+    private void ShowArrows(bool show)
+    {
+        if (show && Main is { } screen)
+        {
+            var (area, s) = (screen.WorkingArea, screen.Scaling);
+            foreach (var (step, window, _) in _arrows)
+            {
+                (window.Width, window.Height) = (ArrowWidth, 120);
+                var at = new PixelPoint(step < 0 ? area.X : (int)(area.Right - (ArrowWidth + (IsOpen ? Width + Room : 0)) * s), (int)(area.Y + (area.Height - 120 * s) / 2));
+                if (window.Position != at) window.Position = at;
+                if (!_showsArrows) { window.Show(); window.Position = at; }
+            }
+        }
+        if (show == _showsArrows) return;
+        _showsArrows = show;
+        Dispatcher.UIThread.Post(() => { foreach (var (_, _, face) in _arrows) face.Opacity = _showsArrows ? 1 : 0; }, DispatcherPriority.Loaded);
+        // 消える動きが終わってから、土台も片付ける。残すと、透明でもクリックの邪魔になる
+        if (!show) DispatcherTimer.RunOnce(() => { if (!_showsArrows) foreach (var (_, window, _) in _arrows) window.Hide(); }, TimeSpan.FromMilliseconds(260));
+    }
+
+    private void ShowStrip(bool show)
+    {
+        if (show == _showsStrip || Main is not { } screen) return;
+        _showsStrip = show;
+        if (show)
+        {
+            (_strip.Width, _strip.Height) = (screen.Bounds.Width / screen.Scaling, StripHeight);
+            _strip.Position = screen.Bounds.Position;
+            _strip.Show();
+            _strip.Position = screen.Bounds.Position;
+        }
+        else DispatcherTimer.RunOnce(() => { if (!_showsStrip) _strip.Hide(); }, TimeSpan.FromMilliseconds(320));
+        Dispatcher.UIThread.Post(() => _stripBack.RenderTransform = Look.Shift(0, _showsStrip ? 0 : -StripHeight - 6), DispatcherPriority.Loaded);
+    }
+}

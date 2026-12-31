@@ -1,0 +1,56 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DesktopPager.App" RequestedThemeVariant="Default">
+  <!-- 色は全部ここで決める。明るい・暗いは Windows の設定に合わせる -->
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="PanelBrush" Color="#F7F9F9FB" />
+          <SolidColorBrush x:Key="EdgeBrush" Color="#24000000" />
+          <SolidColorBrush x:Key="LineBrush" Color="#16000000" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#0F000000" />
+          <SolidColorBrush x:Key="ChosenBrush" Color="#1C000000" />
+          <SolidColorBrush x:Key="TextBrush" Color="#1D1D1F" />
+          <SolidColorBrush x:Key="SecondaryBrush" Color="#66666C" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#C25A00" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="PanelBrush" Color="#F7232528" />
+          <SolidColorBrush x:Key="EdgeBrush" Color="#2EFFFFFF" />
+          <SolidColorBrush x:Key="LineBrush" Color="#1CFFFFFF" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="ChosenBrush" Color="#24FFFFFF" />
+          <SolidColorBrush x:Key="TextBrush" Color="#F2F2F4" />
+          <SolidColorBrush x:Key="SecondaryBrush" Color="#A8A8AE" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#FF9230" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <!-- 枠のないボタン。重ねると薄く色が付き、押すと少し縮む -->
+    <Style Selector="Button.plain">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Back" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.plain:pointerover /template/ Border#Back"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
+    <Style Selector="Button.plain.quiet:pointerover /template/ Border#Back"><Setter Property="Background" Value="Transparent" /></Style>
+    <Style Selector="Button.plain:disabled"><Setter Property="Opacity" Value="0.4" /></Style>
+    <Style Selector="ToggleSwitch">
+      <Setter Property="OnContent" Value="" />
+      <Setter Property="OffContent" Value="" />
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+  </Application.Styles>
+</Application>

@@ -1,0 +1,59 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace DesktopPager;
+
+/// <summary>本物のデスクトップのアイコンを隠す・戻す。ファイルにも、アイコンの並びにも触らない。</summary>
+internal static class RealIcons
+{
+    private const uint NoIcons = 0x1000;
+    private static readonly Guid TopBrowser = new("4C96BE40-915C-11CF-99D3-00AA004AE837"), ShellBrowser = new("000214E2-0000-0000-C000-000000000046"), FolderView2 = new("1AF3A467-214F-4298-908E-06B03E0B39F9");
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IServices { [PreserveSig] int QueryService(in Guid service, in Guid iid, out nint result); }
+
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetView(nint me, out nint view);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SetFlags(nint me, uint mask, uint flags);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetFlags(nint me, out uint flags);
+
+    private static T Method<T>(nint o, int slot) => Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), slot * nint.Size));
+
+    /// <summary>今と違う時だけ切り替える。エクスプローラーが動いていない時は false。</summary>
+    public static bool Hide(bool hide)
+    {
+        nint browser = 0, view = 0, folder = 0;
+        object? windows = null, desktop = null;
+        try
+        {
+            windows = Activator.CreateInstance(Type.GetTypeFromCLSID(new("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))!)!;
+            object place = 0, root = null!;
+            desktop = ((dynamic)windows).FindWindowSW(ref place, ref root, 8, out int _, 1);
+            if (desktop is not IServices services) return false;
+            if (services.QueryService(TopBrowser, ShellBrowser, out browser) != 0) return false;
+            if (Method<GetView>(browser, 15)(browser, out view) != 0) return false; // IShellBrowser.QueryActiveShellView
+            if (Marshal.QueryInterface(view, in FolderView2, out folder) != 0) return false; // IFolderView2
+            if (Method<GetFlags>(folder, 25)(folder, out var now) == 0 && (now & NoIcons) != 0 == hide) return true;
+            return Method<SetFlags>(folder, 24)(folder, NoIcons, hide ? NoIcons : 0) == 0;
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return false; }
+        finally
+        {
+            foreach (var p in new[] { folder, view, browser }) if (p != 0) Marshal.Release(p);
+            foreach (var o in new[] { desktop, windows }) if (o is not null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o);
+        }
+    }
+
+    /// <summary>このアプリが急に落ちても本物のアイコンが戻るように、見張り役を1つ動かしておく。</summary>
+    public static void StartGuard()
+    {
+        try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { ArgumentList = { "--guard", Environment.ProcessId.ToString() }, UseShellExecute = false }); }
+        catch (System.ComponentModel.Win32Exception) { }
+    }
+
+    /// <summary>見張り役の中身。アプリが終わるのを待って、本物のアイコンを戻す。</summary>
+    public static void Guard(int pid)
+    {
+        try { using var app = Process.GetProcessById(pid); app.WaitForExit(); } catch (ArgumentException) { }
+        for (var n = 0; n < 10 && !Hide(false); n++) Thread.Sleep(1000);
+    }
+}
