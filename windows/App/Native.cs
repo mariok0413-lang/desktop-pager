@@ -17,6 +17,29 @@ internal static class Native
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")] public static extern bool IsWindow(nint h);
+    [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
+    /// <summary>「アニメーション効果」の設定。</summary>
+    public static bool Animates => !SystemParametersInfo(0x1042, 0, out var on, 0) || on != 0;
+
+    public delegate nint HookProc(int code, nint message, nint data);
+    [DllImport("user32.dll")] private static extern nint SetWindowsHookEx(int kind, HookProc proc, nint module, uint thread);
+    [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(nint hook);
+    [DllImport("user32.dll")] private static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(NativePoint p);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? name);
+
+    /// <summary>ほかのアプリやデスクトップでマウスのボタンが押された時に知らせる。クリックはそのまま相手へ届く。</summary>
+    public static (nint Hook, HookProc Proc) WatchClicks(Action outside)
+    {
+        nint Proc(int code, nint message, nint data)
+        {
+            if (code >= 0 && message is 0x201 or 0x204 or 0x207 && !IsMine(WindowFromPoint(Marshal.PtrToStructure<NativePoint>(data)))) outside();
+            return CallNextHookEx(0, code, message, data);
+        }
+        HookProc proc = Proc;
+        return (SetWindowsHookEx(14, proc, GetModuleHandle(null), 0), proc);
+    }
+
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out NativePoint p);
     [DllImport("user32.dll")] public static extern int SetWindowRgn(nint h, nint region, bool redraw);
     [DllImport("gdi32.dll")] public static extern nint CreateRectRgn(int l, int t, int r, int b);
@@ -59,6 +82,16 @@ internal static class Native
         var h = w.Handle();
         SetWindowLongPtr(h, ExStyle, GetWindowLongPtr(h, ExStyle) & ~0x40000 | 0x80 | (takesFocus ? 0 : 0x08000000));
         if (!takesFocus) Avalonia.Controls.Win32Properties.AddWndProcHookCallback(w, NoActivate);
+    }
+
+    /// <summary>自分の窓を触っている間に、Windows がこの窓をほかのアプリの上へ出すのを断る。「デスクトップの表示」の時は断らない。</summary>
+    public static void StayBehind(Avalonia.Controls.Window w) => Avalonia.Controls.Win32Properties.AddWndProcHookCallback(w, KeepOrder);
+
+    private static nint KeepOrder(nint h, uint message, nint w, nint l, ref bool handled)
+    {
+        // WM_WINDOWPOSCHANGING。渡される表（WINDOWPOS）の8バイト目が重なりの順、32バイト目が「何を変えるか」
+        if (message == 0x46 && Marshal.ReadIntPtr(l, 8) != Bottom && IsMine(GetForegroundWindow())) Marshal.WriteInt32(l, 32, Marshal.ReadInt32(l, 32) | 4);
+        return 0;
     }
 
     /// <summary>クリックされても、入力の相手を今の窓のままにする（WM_MOUSEACTIVATE に「切り替えない」と答える）。</summary>

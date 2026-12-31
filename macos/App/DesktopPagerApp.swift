@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        _ = Self.isQuiet // 起動の知らせは、この間しか読めない
         let model = Self.makeModel(), edge = SidePanel(model: model)
         self.model = model
         self.edge = edge
@@ -23,9 +24,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         icon = MenuBarIcon(model: model, edge: edge)
         Task {
             await model.start()
-            if model.access == .denied { edge.open() }
+            // 自分で開いた時はパネルも出す。ログインした時や更新の確かめでは出さない
+            if model.access == .denied || !Self.isQuiet { edge.open() }
+            edge.updater.checkIfDue()
+            edge.reviews.refresh()
         }
         followIcons()
+        // Mac の設定で本物を表示に戻されると二重に見えるので、時々見直す
+        let check = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.model?.isShowing == true { self?.real.hide() } }
+        }
+        check.tolerance = 2
+        RunLoop.main.add(check, forMode: .common)
     }
 
     /// 自前のアイコンを出している間だけ、本物を隠す
@@ -35,6 +45,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if shows { real.hide() } else { real.restore() }
     }
+
+    /// ログイン項目から始まった時や、--quiet を付けて開いた時
+    private static let isQuiet: Bool = {
+        if CommandLine.arguments.contains("--quiet") { return true }
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        return event?.eventID == kAEOpenApplication && event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }()
 
     private static func makeModel() -> PagerModel {
         #if DEBUG

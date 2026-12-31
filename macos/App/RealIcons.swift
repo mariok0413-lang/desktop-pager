@@ -5,35 +5,40 @@ import Foundation
 @MainActor
 final class RealIcons {
     private static let domain = "com.apple.WindowManager" as CFString
-    private static let key = "StandardHideDesktopIcons" as CFString
-    private static let original = "realIconsWereHidden"
+    /// 普段の表示と、ステージマネージャを使っている時の表示
+    private static let keys = ["StandardHideDesktopIcons", "HideDesktop"]
+    private static let original = "realIconsBefore"
     private(set) var isHiding = false
     private var hasGuard = false
 
+    /// 使っている途中で Mac の設定が変えられていても、呼ばれるたびに隠し直す
     func hide() {
-        guard !isHiding, !Self.isDisabled else { return }
+        guard !Self.isDisabled else { return }
         let saved = UserDefaults.standard
         // 値が残っているのは、前回急に落ちた時。その時の「前の設定」をそのまま使う
-        if saved.object(forKey: Self.original) == nil {
-            let now = CFPreferencesCopyAppValue(Self.key, Self.domain) as? Bool ?? false
-            saved.set(now, forKey: Self.original)
+        if saved.string(forKey: Self.original) == nil {
+            CFPreferencesAppSynchronize(Self.domain)
+            // 決まっていなかった物は、戻す時に消す
+            saved.set(Self.keys.map { Self.read($0).map { $0 ? "true" : "false" } ?? "none" }.joined(separator: " "), forKey: Self.original)
             saved.synchronize()
         }
         startGuard()
-        Self.write(true)
+        if Self.keys.contains(where: { Self.read($0) != true }) { Self.write(Self.keys.map { _ in true }) }
         isHiding = true
     }
 
     func restore() {
-        guard !Self.isDisabled, let before = UserDefaults.standard.object(forKey: Self.original) as? Bool else { return }
-        Self.write(before)
+        guard !Self.isDisabled, let before = UserDefaults.standard.string(forKey: Self.original) else { return }
+        Self.write(before.split(separator: " ").map { $0 == "none" ? nil : $0 == "true" })
         UserDefaults.standard.removeObject(forKey: Self.original)
         UserDefaults.standard.synchronize()
         isHiding = false
     }
 
-    private static func write(_ hidden: Bool) {
-        CFPreferencesSetAppValue(key, hidden as CFBoolean, domain)
+    private static func read(_ key: String) -> Bool? { CFPreferencesCopyAppValue(key as CFString, domain) as? Bool }
+
+    private static func write(_ values: [Bool?]) {
+        for (key, value) in zip(keys, values) { CFPreferencesSetAppValue(key as CFString, value as CFBoolean?, domain) }
         CFPreferencesAppSynchronize(domain)
     }
 
@@ -45,11 +50,13 @@ final class RealIcons {
         process.arguments = ["-c", #"""
             while kill -0 "$1" 2>/dev/null; do sleep 1; done
             sleep 2
-            pgrep -x "$3" >/dev/null && exit
-            before=$(defaults read "$2" realIconsWereHidden 2>/dev/null) || exit
-            [ "$before" = 1 ] && value=true || value=false
-            defaults write com.apple.WindowManager StandardHideDesktopIcons -bool $value
-            defaults delete "$2" realIconsWereHidden
+            pgrep -U "$(id -u)" -x "$3" >/dev/null && exit
+            before=$(defaults read "$2" realIconsBefore 2>/dev/null) || exit
+            for key in StandardHideDesktopIcons HideDesktop; do
+              value=${before%% *}; before=${before#* }
+              if [ "$value" = none ]; then defaults delete com.apple.WindowManager $key; else defaults write com.apple.WindowManager $key -bool "$value"; fi
+            done
+            defaults delete "$2" realIconsBefore
             """#, "sh", String(ProcessInfo.processInfo.processIdentifier), id, name]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice

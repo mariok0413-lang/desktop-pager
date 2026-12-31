@@ -9,10 +9,12 @@ internal sealed class DesktopFolder
     public sealed record Entry(DesktopFile File, string Path, string Label, DateTime Changed);
 
     /// <summary>自分のデスクトップと、全員に共通のデスクトップ。Windows は2つを重ねて表示している。</summary>
-    private readonly string _mine = Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    // OneDrive などで場所が変わることがあるので、毎回調べる
+    private static string Mine => Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     private readonly string _common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
     private readonly bool _isTest = Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") is not null;
     private readonly List<FileSystemWatcher> _watchers = [];
+    private volatile bool _isBroken;
 
     // ごみ箱、PC、ユーザーのフォルダー、ネットワーク、コントロール パネル。ごみ箱だけは、何も設定していなければ表示される
     private static readonly (string Id, bool Normal)[] Special =
@@ -29,7 +31,7 @@ internal sealed class DesktopFolder
             foreach (var (id, normal) in Special)
                 if (key?.GetValue(id) is int hidden ? hidden == 0 : normal)
                     if (Native.Item("::" + id) is { } item && Native.DisplayName(item) is { } label) result.Add(new(new("::" + id), "::" + id, label, default));
-        result.AddRange(Files(_mine, ""));
+        result.AddRange(Files(Mine, ""));
         if (!_isTest && Directory.Exists(_common)) result.AddRange(Files(_common, "公開|")); // 同じ名前があっても区別できるように、印を付ける
         return result;
     }
@@ -40,17 +42,22 @@ internal sealed class DesktopFolder
             .OrderBy(e => e.File.Name, StringComparer.CurrentCultureIgnoreCase);
 
     /// <summary>増えたり、消えたり、名前や中身が変わったりした時に知らせる。</summary>
+    /// <remarks>読み取りのたびに呼ぶ。場所が変わった時や、止まってしまった時だけ作り直す。</remarks>
     public void Watch(Action changed)
     {
-        foreach (var folder in _isTest ? [_mine] : new[] { _mine, _common })
+        var folders = (_isTest ? [Mine] : new[] { Mine, _common }).Where(Directory.Exists).ToList();
+        if (!_isBroken && folders.SequenceEqual(_watchers.Select(w => w.Path))) return;
+        foreach (var w in _watchers) w.Dispose();
+        _watchers.Clear();
+        _isBroken = false;
+        foreach (var folder in folders)
         {
-            if (!Directory.Exists(folder)) continue;
             var w = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Attributes };
             w.Created += (_, _) => changed();
             w.Deleted += (_, _) => changed();
             w.Changed += (_, _) => changed();
             w.Renamed += (_, _) => changed();
-            w.Error += (_, _) => changed();
+            w.Error += (_, _) => { _isBroken = true; changed(); };
             w.EnableRaisingEvents = true;
             _watchers.Add(w);
         }

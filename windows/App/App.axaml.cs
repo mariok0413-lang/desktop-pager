@@ -1,12 +1,9 @@
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
-using Microsoft.Win32;
 
 namespace DesktopPager;
 
@@ -14,10 +11,14 @@ public partial class App : Application
 {
     private PagerModel _model = null!;
     private Edge _edge = null!;
+    private Updater _updater = null!;
+    private ReviewDesk _reviews = null!;
     private Desk _desk = null!;
     private TrayIcon _tray = null!;
     private Native.WinEvent? _onForeground;
-    private bool _isHidden, _isQuitting;
+    private bool _isHidden, _isApplied = true, _isApplying;
+    private volatile bool _isQuitting;
+    private int _ticks;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -31,12 +32,13 @@ public partial class App : Application
             life.Exit += (_, _) => Restore();
             RealIcons.StartGuard();
             _model = new();
-            _edge = new(_model);
+            _updater = new(_model, () => life.Shutdown());
+            _reviews = new(_model);
+            _edge = new(_model, _updater, _reviews);
             _desk = new(_model, _edge);
-            _tray = new() { ToolTipText = "DesktopPager", Icon = Mark(), IsVisible = true, Menu = [] };
+            _tray = new() { ToolTipText = "DesktopPager", Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://DesktopPager/Assets/app.ico"))), IsVisible = true, Menu = [] };
             _tray.Clicked += (_, _) => _edge.ClickedIcon();
             TrayIcon.SetIcons(this, [_tray]);
-            ActualThemeVariantChanged += (_, _) => _tray.Icon = Mark();
             _model.Changed += Update;
             _ = Begin();
         }
@@ -47,13 +49,39 @@ public partial class App : Application
     {
         await _model.Start();
         Update();
-        if (!Program.Quiet) _edge.Open();
+        if (!Program.Quiet || _model.IsDenied) _edge.Open();
+        _updater.CheckIfDue();
+        _reviews.Refresh();
         new Thread(() => { while (true) { Program.ShowPanel.WaitOne(); Dispatcher.UIThread.Post(_edge.Open); } }) { IsBackground = true }.Start();
         // ほかのアプリが前に出たら、アイコンの画面をいちばん後ろへ戻す（「デスクトップの表示」の後など）
         _onForeground = (_, _, h, _, _, _, _) => { _desk.Lower(h); _edge.Outside(h); };
         Native.SetWinEventHook(3, 3, 0, _onForeground, 0, 0, 0);
-        // エクスプローラーが動き直すと、隠したアイコンも元に戻ってしまうので、時々確かめる
-        DispatcherTimer.Run(() => { if (_isHidden) { RealIcons.Hide(true); _desk.Keep(); } return true; }, TimeSpan.FromSeconds(3));
+        DispatcherTimer.Run(Check, TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>エクスプローラーが動き直すと、隠したアイコンも元に戻ってしまうので、時々確かめる。</summary>
+    private bool Check()
+    {
+        if (_isQuitting) return false;
+        if (_isHidden || !_isApplied) Apply();
+        _desk.Keep();
+        // 許可や場所が直ったこと、ごみ箱が空になったこと、「PC」などの表示の設定は、知らせが来ない
+        if (_model.IsDenied || ++_ticks % 10 == 0) _model.ReloadSoon();
+        return true;
+    }
+
+    /// <summary>本物のアイコンを隠す・戻す。エクスプローラーの返事を待つ間も画面が止まらないように、別の所で行う。</summary>
+    private async void Apply()
+    {
+        if (_isApplying) return;
+        _isApplying = true;
+        bool wanted;
+        do
+        {
+            wanted = _isHidden;
+            _isApplied = await Worker.Shell.Run(() => _isQuitting || (wanted ? RealIcons.Hide() : RealIcons.Restore()));
+        } while (wanted != _isHidden && !_isQuitting);
+        _isApplying = false;
     }
 
     private string _menu = "";
@@ -61,7 +89,7 @@ public partial class App : Application
     private void Update()
     {
         if (_isQuitting) return;
-        if (_model.IsShowing != _isHidden) { _isHidden = _model.IsShowing; RealIcons.Hide(_isHidden); }
+        if (_model.IsShowing != _isHidden) { _isHidden = _model.IsShowing; Apply(); }
         var board = _model.Board;
         var signature = string.Join("\n", board.Pages.Select(p => p.Name)) + board.Current + board.IsOn;
         if (signature == _menu) return;
@@ -91,21 +119,6 @@ public partial class App : Application
         _isQuitting = true;
         _tray.IsVisible = false;
         _desk.Hide();
-        RealIcons.Hide(false);
-    }
-
-    /// <summary>1枚の画面と、左右の矢印。タスクバーの明るさに合わせて、白か黒で描く。</summary>
-    private static WindowIcon Mark()
-    {
-        using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        var color = key?.GetValue("SystemUsesLightTheme") is 1 ? Color.Parse("#1D1D1F") : Avalonia.Media.Colors.White;
-        var pen = new Pen(new SolidColorBrush(color), 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
-        var image = new RenderTargetBitmap(new PixelSize(32, 32));
-        using (var c = image.CreateDrawingContext())
-        {
-            c.DrawRectangle(null, pen, new Rect(9.5, 5.5, 13, 21), 3, 3);
-            c.DrawGeometry(null, pen, Geometry.Parse("M5,12 L2,16 L5,20 M27,12 L30,16 L27,20"));
-        }
-        return new(image);
+        Worker.Shell.Run(RealIcons.Restore).Wait(3000); // 隠している途中なら、終わるのを待ってから戻す
     }
 }

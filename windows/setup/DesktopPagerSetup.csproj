@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DesktopPager-Setup</AssemblyName>
+    <RootNamespace>DesktopPagerSetup</RootNamespace>
+    <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.5" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 本物のアイコンを戻す所は、アプリと同じ物を使う -->
+    <Compile Include="..\App\RealIcons.cs" Link="RealIcons.cs" />
+    <EmbeddedResource Include="..\Assets\app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="..\Assets\icon.png" LogicalName="icon.png" />
+    <!-- 先に publish-app へ作ったアプリ本体。入れる時に DesktopPager.exe として書き出す -->
+    <EmbeddedResource Include="..\..\publish-app\DesktopPager.exe" LogicalName="payload.exe" />
+  </ItemGroup>
+</Project>

@@ -13,6 +13,7 @@
           <SolidColorBrush x:Key="TextBrush" Color="#1D1D1F" />
           <SolidColorBrush x:Key="SecondaryBrush" Color="#66666C" />
           <SolidColorBrush x:Key="WarningBrush" Color="#C25A00" />
+          <SolidColorBrush x:Key="StarBrush" Color="#E08A1E" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="PanelBrush" Color="#F7232528" />
@@ -23,6 +24,7 @@
           <SolidColorBrush x:Key="TextBrush" Color="#F2F2F4" />
           <SolidColorBrush x:Key="SecondaryBrush" Color="#A8A8AE" />
           <SolidColorBrush x:Key="WarningBrush" Color="#FF9230" />
+          <SolidColorBrush x:Key="StarBrush" Color="#F2A93B" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

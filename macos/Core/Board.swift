@@ -109,12 +109,12 @@ struct Board: Codable, Equatable, Sendable {
                 }
             }
         }
-        // 名前だけが変わった物は、同じ場所に残す
-        var byNumber = Dictionary(left.values.compactMap { f in f.number.map { ($0, f.name) } }, uniquingKeysWith: { a, _ in a })
+        // 名前だけが変わった物は、同じ場所に残す。ディスクの番号は別の物とも重なるので使わない
+        var byNumber = Dictionary(left.values.filter { !$0.name.hasPrefix("/") }.compactMap { f in f.number.map { ($0, f.name) } }, uniquingKeysWith: { a, _ in a })
         var lost: [Int: Set<Int>] = [:]
         for (p, i) in gone {
             let item = pages[p].items[i]
-            if let number = item.number, let name = byNumber.removeValue(forKey: number) {
+            if !item.isDisk, let number = item.number, let name = byNumber.removeValue(forKey: number) {
                 left[name] = nil
                 pages[p].items[i].name = name
             } else if !item.isDisk {

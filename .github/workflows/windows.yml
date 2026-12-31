@@ -1,0 +1,85 @@
+name: Windows
+
+# Windows 版のインストーラーを作り、入れる・更新・削除までを動かして確かめる。
+# v0.1.0 のようなタグを付けた時だけ、Releases に「下書き」で載せる。
+on:
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows.yml", ".github/check/**"]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: 版番号がそろっているか
+        shell: bash
+        run: |
+          app=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' windows/DesktopPager.csproj)
+          setup=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' windows/setup/DesktopPagerSetup.csproj)
+          echo "アプリ $app　インストーラー $setup"
+          [ -n "$app" ] && [ "$app" = "$setup" ]
+          case "$GITHUB_REF" in refs/tags/v*) [ "v$app" = "$GITHUB_REF_NAME" ] ;; esac
+      - name: テスト
+        run: dotnet test windows/Tests --nologo
+      - name: アプリを作る
+        run: dotnet publish windows/DesktopPager.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish-app
+      # 紹介ページとアプリ内の更新はこの名前で探すので、版が上がっても変えない
+      - name: インストーラーを作る
+        run: dotnet publish windows/setup/DesktopPagerSetup.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish-setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: publish-setup/DesktopPager-Setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  check:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+          path: built
+      - name: 入れる、更新、削除、本物のアイコンが戻るか
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content windows/DesktopPager.csproj)).Project.PropertyGroup.Version | Where-Object { $_ }
+          ./.github/check/install.ps1 -Setup "$PWD\built\DesktopPager-Setup.exe" -Version "$v" -Out "$PWD\shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: check
+          path: shots
+          retention-days: 3
+
+  draft:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+      - name: 下書きのリリースを作る
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          cp DesktopPager-Setup.exe DesktopPager-Update.exe &&
+          gh release create "$GITHUB_REF_NAME" DesktopPager-Setup.exe DesktopPager-Update.exe
+          --draft --verify-tag --title "DesktopPager $GITHUB_REF_NAME" --generate-notes

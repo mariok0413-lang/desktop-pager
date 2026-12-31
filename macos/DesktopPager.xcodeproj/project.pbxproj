@@ -97,6 +97,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_NAME = "DesktopPager";
 				PRODUCT_MODULE_NAME = DesktopPager;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mariok0413-lang.DesktopPager";
@@ -113,6 +114,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				PRODUCT_NAME = "DesktopPager";
 				PRODUCT_MODULE_NAME = DesktopPager;
 				PRODUCT_BUNDLE_IDENTIFIER = "io.github.mariok0413-lang.DesktopPager";

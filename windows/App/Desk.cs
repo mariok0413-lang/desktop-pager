@@ -22,6 +22,10 @@ internal sealed class Desk
     private readonly Dictionary<Guid, PageView> _pages = [];
     private readonly DispatcherTimer _settle;
     private Window? _window;
+    private bool _isClosed;
+    /// <summary>入力の相手になるための、見えない小さな窓。アイコンの画面を前に出すと、ほかの窓に重なってしまう。</summary>
+    private readonly Window _focus = Look.Glass(new Panel(), false);
+    private object? _fitted;
     private DropWindow? _drop;
     private nint _handle, _progman;
     private double _scaling = 1, _bottom;
@@ -48,8 +52,10 @@ internal sealed class Desk
 
     private void Build()
     {
-        _window = Look.Glass(_root, false);
-        _window.Screens.Changed += (_, _) => Fit();
+        var window = _window = Look.Glass(_root, false);
+        _isClosed = false;
+        window.Closed += (_, _) => { if (_window == window) _isClosed = true; };
+        window.Screens.Changed += (_, _) => { if (_window == window) Fit(); };
         Fit();
     }
 
@@ -57,6 +63,7 @@ internal sealed class Desk
     private void Fit()
     {
         if (_window is null || (_window.Screens.Primary ?? _window.Screens.All.FirstOrDefault()) is not { } screen) return;
+        _fitted = Room();
         _scaling = _model.Scaling = screen.Scaling;
         var (all, work) = (screen.Bounds, screen.WorkingArea);
         var (hides, atBottom, height) = Native.Taskbar();
@@ -70,14 +77,17 @@ internal sealed class Desk
         PlaceBar();
     }
 
+    private object? Room() => (_window?.Screens.Primary ?? _window?.Screens.All.FirstOrDefault()) is { } s ? (s.Bounds, s.WorkingArea, s.Scaling, Native.Taskbar()) : null;
+
     private void Show()
     {
-        if (_window is null || _window.IsVisible) return;
+        if (_window is null || _isClosed || _window.IsVisible) return;
         Fit();
         _window.Show();
         _window.Position = _window.Screens.Primary?.Bounds.Position ?? default;
         _handle = _window.Handle();
         Native.MakeQuiet(_window);
+        Native.StayBehind(_window);
         // デスクトップを持ち主にすると、「デスクトップの表示」の後も消えない
         _progman = Native.FindWindow("Progman", null);
         Native.SetWindowLongPtr(_handle, Native.Owner, _progman);
@@ -90,12 +100,12 @@ internal sealed class Desk
         _shape = "";
     }
 
-    public void Hide() => _window?.Hide();
+    public void Hide() { if (!_isClosed) _window?.Hide(); }
 
     /// <summary>ほかのアプリが前に出た時に、いちばん後ろへ戻す。</summary>
     public void Lower(nint front)
     {
-        if (_window is not { IsVisible: true } || front == 0 || front == _handle || Native.IsDesktop(front)) return;
+        if (_window is not { IsVisible: true } || front == 0 || front == _handle || front == _focus.Handle() || Native.IsDesktop(front)) return;
         Native.SetWindowPos(_handle, Native.Bottom, 0, 0, 0, 0, Native.Stay);
     }
 
@@ -103,8 +113,12 @@ internal sealed class Desk
     public void Keep()
     {
         var progman = Native.FindWindow("Progman", null);
-        if (_window is not { IsVisible: true } || progman == 0 || (progman == _progman && Native.IsWindow(_handle))) return;
-        var old = _window;
+        if (!_model.IsShowing || _window is not { } old || progman == 0) return;
+        if (!_isClosed && old.IsVisible && progman == _progman && Native.IsWindow(_handle))
+        {
+            if (!Equals(_fitted, Room())) Fit(); // タスクバーを動かした時や、自動で隠す設定を変えた時
+            return;
+        }
         old.Content = null;
         try { old.Close(); } catch (InvalidOperationException) { }
         Build();
@@ -197,9 +211,11 @@ internal sealed class Desk
 
     private void SetBar((double X, double Y)? center)
     {
-        var room = _window!.Width - (_edge.IsOpen ? Edge.Width + 16 : 0);
-        var at = center ?? (room / 2, _window.Height - _bottom - BarHeight / 2);
-        var f = BarPlace.Frame(at.Item1, at.Item2, _bar.Bounds.Width, BarHeight, new(0, 0, room, _window.Height - _bottom + 8));
+        // 上や左右に置いたタスクバーも避ける
+        var (left, right) = (_area.X - Side, _area.Right + Side - (_edge.IsOpen ? Edge.Width + 16 : 0));
+        var height = _window!.Height;
+        var at = center ?? ((left + right) / 2, height - _bottom - BarHeight / 2);
+        var f = BarPlace.Frame(at.Item1, at.Item2, _bar.Bounds.Width, BarHeight, new(left, _area.Y - Top, right - left, height - _bottom + 8 - (_area.Y - Top)));
         Canvas.SetLeft(_bar, f.X);
         Canvas.SetTop(_bar, f.Y);
     }
@@ -220,9 +236,8 @@ internal sealed class Desk
 
     private void Pop(IReadOnlyList<Native.MenuItem> items)
     {
-        var wasDesktop = Native.IsDesktop(Native.GetForegroundWindow());
-        if (!_edge.IsOpen && !wasDesktop) Dispatcher.UIThread.Post(() => Native.SetWindowPos(_handle, Native.Bottom, 0, 0, 0, 0, Native.Stay));
-        Native.Menu(_edge.IsOpen ? _edge.Handle : _handle, items)?.Invoke();
+        Focus();
+        Native.Menu(_edge.IsOpen ? _edge.Handle : _focus.Handle(), items)?.Invoke();
     }
 
     private void ShowBarMenu() => Pop([new("最初の位置に戻す", () => { _model.BarAt = null; PlaceBar(); })]);
@@ -235,6 +250,20 @@ internal sealed class Desk
         var others = _model.Board.Pages.Where(p => p != _model.Board.Page).Select(p => new Native.MenuItem(p.Name, () => _model.Move(name, p.Id))).ToList();
         if (others.Count > 0) items.AddRange([new(null), new("ページに移動", Children: others)]);
         Pop(items);
+    }
+
+    /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>
+    private void Focus()
+    {
+        if (Native.IsMine(Native.GetForegroundWindow())) return; // パネルを開いている間は、そのまま
+        if (!_focus.IsVisible)
+        {
+            (_focus.Width, _focus.Height, _focus.Position) = (1, 1, new(-32000, -32000));
+            _focus.Show();
+            _focus.Position = new(-32000, -32000);
+            Native.MakeQuiet(_focus, takesFocus: true);
+        }
+        Native.SetForegroundWindow(_focus.Handle());
     }
 
     private void Select(string? name) { _selected = name; foreach (var p in _pages.Values) p.Select(name); }
@@ -297,6 +326,7 @@ internal sealed class Desk
             PointerPressed += (_, e) =>
             {
                 desk.Select(name);
+                desk.Focus();
                 if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
                 _start = e.GetPosition(this);
                 if (e.ClickCount == 2 && desk._model.Entries.TryGetValue(name, out var entry)) { _start = null; DesktopFolder.Open(entry); }

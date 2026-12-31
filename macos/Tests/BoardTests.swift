@@ -52,6 +52,14 @@ struct BoardTests {
         #expect(names(b.pages[1]) == ["/Volumes/USB"])
     }
 
+    @Test func anotherDiskWithTheSameNumberDoesNotTakeThePlace() {
+        var b = board(["a"], ["/Volumes/USB"])
+        b.sync([file("a"), file("/Volumes/USB", 2)], capacity: 100)
+        b.go(to: 0)
+        b.sync([file("a"), file("/Volumes/別", 2)], capacity: 100)
+        #expect(names(b.pages[0]) == ["a", "/Volumes/別"] && names(b.pages[1]) == ["/Volumes/USB"])
+    }
+
     @Test func pagesWrapAround() {
         var b = board(["a"], ["b"], ["c"])
         b.go(to: 3); #expect(b.current == 0)
@@ -110,16 +118,19 @@ struct BoardTests {
         let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = BoardStore(file: dir.appending(path: "pages.json"))
-        #expect(store.load().pages.count == 1)
+        #expect(try store.load().pages.count == 1)
         var b = board(["a"], ["b"])
         b.isOn = false
         try store.save(b)
-        #expect(store.load() == b)
+        #expect(try store.load() == b)
         try Data("{".utf8).write(to: store.file)
-        #expect(store.load().pages.count == 1)
+        #expect(try store.load().pages.count == 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).contains { $0.hasPrefix("pages-damaged-") })
         try Data(#"{"pages":[],"current":4,"isOn":true}"#.utf8).write(to: store.file)
-        #expect(store.load().pages.count == 1)
+        #expect(try store.load().pages.count == 1)
+        // 読めないだけの時は、新しい物と取り違えない
+        try FileManager.default.createDirectory(at: store.file, withIntermediateDirectories: false)
+        #expect(throws: (any Error).self) { try store.load() }
     }
 }
 

@@ -15,29 +15,32 @@ internal sealed class Edge
     private const double Room = 16, ArrowWidth = 62, StripHeight = 50;
     private readonly PagerModel _model;
     private readonly PagesPanel _view;
+    private readonly Updater _updater;
+    private readonly ReviewDesk _reviews;
     private readonly Window _panel, _strip;
     private readonly Border _stripBack = new() { BorderThickness = new(0, 0, 0, 1) };
     private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly (int Step, Window Window, Border Face)[] _arrows;
     private readonly List<object> _keep = []; // ドロップの受け口は、使っている間ずっと持っておく
     private DateTime _closedAt;
+    private (nint Hook, Native.HookProc Proc)? _clicks; // 使っている間は片付けられないように、関数も持っておく
     private bool _showsArrows, _showsStrip;
 
     public bool IsOpen { get; private set; }
     public nint Handle => _panel.Handle();
     public event Action? Changed;
 
-    public Edge(PagerModel model)
+    public Edge(PagerModel model, Updater updater, ReviewDesk reviews)
     {
-        _model = model;
-        _view = new(model, Close) { RenderTransform = Look.Shift(Width + 60, 0), Transitions = [Look.Moves(400)] };
+        (_model, _updater, _reviews) = (model, updater, reviews);
+        _view = new(model, updater, reviews, Close) { RenderTransform = Look.Shift(Width + 60, 0), Transitions = [Look.Moves(400)] };
         _panel = Look.Glass(_view, true);
         _panel.ShowActivated = true;
-        _panel.Opened += (_, _) => { Native.MakeQuiet(_panel, takesFocus: true); Watch(_panel, _view.Find); };
+        _panel.Once(() => { Native.MakeQuiet(_panel, takesFocus: true); Watch(_panel, _view.Find); });
         _panel.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape) { if (model.Editing is null) Close(); else model.Edit(null); }
-            else if (e.Source is not TextBox && e.Key is Key.Left or Key.Right && model.Editing is null) model.Step(e.Key == Key.Left ? -1 : 1);
+            else if (_view.Side is null && e.Source is not TextBox && e.Key is Key.Left or Key.Right && model.Editing is null) model.Step(e.Key == Key.Left ? -1 : 1);
             else return;
             e.Handled = true;
         };
@@ -47,7 +50,7 @@ internal sealed class Edge
         _stripBack.RenderTransform = Look.Shift(0, -StripHeight - 6);
         _stripBack.Transitions = [Look.Moves(300)];
         _strip = Look.Glass(_stripBack, true);
-        _strip.Opened += (_, _) => { Native.MakeQuiet(_strip); Watch(_strip, FindChip); };
+        _strip.Once(() => { Native.MakeQuiet(_strip); Watch(_strip, FindChip); });
 
         _arrows = new[] { -1, 1 }.Select(step =>
         {
@@ -62,11 +65,11 @@ internal sealed class Edge
             };
             face.SetValue(Avalonia.Automation.AutomationProperties.NameProperty, step < 0 ? "前のページ" : "次のページ");
             var window = Look.Glass(face, true);
-            window.Opened += (_, _) =>
+            window.Once(() =>
             {
                 Native.MakeQuiet(window);
                 Watch(window, _ => new($"矢印{step}", () => model.Move(model.Dragging!, model.Board.Page.Id), () => model.Step(step), Repeats: true));
-            };
+            });
             face.PointerEntered += (_, _) => face.Width = 48;
             face.PointerExited += (_, _) => face.Width = 34;
             face.PointerPressed += (_, e) => { if (e.GetCurrentPoint(face).Properties.IsLeftButtonPressed) model.Step(step); };
@@ -100,6 +103,14 @@ internal sealed class Edge
         Close();
     }
 
+    /// <summary>もともと前にあった窓を押した時は「前に出た」の知らせが来ないので、クリックそのものも見る。</summary>
+    private void ClickedOutside() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!IsOpen) return;
+        _closedAt = DateTime.UtcNow;
+        Close();
+    });
+
     public void ClickedIcon()
     {
         // アイコンを押した時には、もう「外をクリック」で閉じている。続けて開き直さない
@@ -111,12 +122,16 @@ internal sealed class Edge
 
     public void Open()
     {
+        _updater.CheckIfDue();
+        _reviews.Refresh();
         if (Main is not { } screen) return;
+        if (!IsOpen) _view.Show(null, animated: false); // 前に開いていた設定などは残さない
         var (area, s) = (screen.WorkingArea, screen.Scaling);
         _panel.Width = Width + 8 + Room;
         _panel.Height = area.Height / s;
         _panel.Position = new((int)(area.Right - _panel.Width * s), area.Y);
         IsOpen = true;
+        _clicks ??= Native.WatchClicks(ClickedOutside);
         _panel.Show();
         _panel.Position = new((int)(area.Right - _panel.Width * s), area.Y);
         _panel.Activate();
@@ -129,9 +144,11 @@ internal sealed class Edge
     {
         if (!IsOpen) return;
         IsOpen = false;
+        if (_clicks is { } clicks) Native.UnhookWindowsHookEx(clicks.Hook);
+        _clicks = null;
         _model.Edit(null);
         _view.RenderTransform = Look.Shift(Width + 60, 0);
-        DispatcherTimer.RunOnce(() => { if (!IsOpen) _panel.Hide(); }, TimeSpan.FromMilliseconds(420));
+        DispatcherTimer.RunOnce(() => { if (!IsOpen) { _panel.Hide(); _view.Show(null, animated: false); } }, TimeSpan.FromMilliseconds(420));
         Refresh();
         Changed?.Invoke();
     }

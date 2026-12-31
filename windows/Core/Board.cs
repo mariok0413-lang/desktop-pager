@@ -58,8 +58,15 @@ public sealed class Board
     {
         if (Pages.Find(p => p.Id == id) is not { } page) return;
         name = name.Trim();
-        if (name.Length > 0) page.Name = name.Length > NameLimit ? name[..NameLimit] : name;
+        if (name.Length > 0) page.Name = Short(name);
         page.Color = Math.Clamp(color, 0, Colors - 1);
+    }
+
+    /// <summary>見た目の文字で数える。絵文字を途中で切らないため。</summary>
+    private static string Short(string name)
+    {
+        var letters = new System.Globalization.StringInfo(name);
+        return letters.LengthInTextElements > NameLimit ? letters.SubstringByTextElements(0, NameLimit) : name;
     }
 
     /// <summary>中身は隣のページへ移す。最後の1つは消せない。</summary>

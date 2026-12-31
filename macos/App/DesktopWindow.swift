@@ -71,6 +71,9 @@ final class DeskView: NSView, NSDraggingSource {
     private var top: CGFloat = 0
     private var bottom: CGFloat = 0
     private var shift: CGFloat = 0
+    /// 横に置いたドックの分
+    private var left: CGFloat = 0
+    private var right: CGFloat = 0
     var selected: String? { didSet { pageViews.values.forEach { $0.select(selected) } } }
 
     init(model: PagerModel, openPanel: @escaping () -> Void) {
@@ -91,12 +94,14 @@ final class DeskView: NSView, NSDraggingSource {
         top = screen.maxY - visible.maxY + 6
         bottom = DockSpace.bottom(screen: screen, visible: visible, isAtBottom: dock?.string(forKey: "orientation") ?? "bottom" == "bottom",
                                   hides: dock?.bool(forKey: "autohide") ?? false, tile: dock?.object(forKey: "tilesize") as? CGFloat ?? 48) + 14
+        left = visible.minX - screen.minX
+        right = screen.maxX - visible.maxX
         setFrameSize(screen.size)
-        model.area = CGSize(width: screen.width - Self.side * 2, height: screen.height - top - bottom - Self.barHeight - 12)
+        model.area = CGSize(width: visible.width - Self.side * 2, height: screen.height - top - bottom - Self.barHeight - 12)
         needsLayout = true
     }
 
-    private var origin: CGPoint { CGPoint(x: Self.side - shift, y: top) }
+    private var origin: CGPoint { CGPoint(x: left + Self.side - shift, y: top) }
 
     override func layout() {
         super.layout()
@@ -107,9 +112,9 @@ final class DeskView: NSView, NSDraggingSource {
     private var barFrame: CGRect {
         let size = CGSize(width: bar.fittingSize.width, height: Self.barHeight)
         let place = barPlace ?? .zero
-        let center = barPlace == nil ? CGPoint(x: (bounds.width - shift) / 2, y: bounds.height - bottom - size.height / 2)
+        let center = barPlace == nil ? CGPoint(x: (left + bounds.width - right - shift) / 2, y: bounds.height - bottom - size.height / 2)
             : CGPoint(x: place.x * bounds.width, y: place.y * bounds.height)
-        return DockSpace.barFrame(center: center, size: size, in: CGRect(x: 0, y: top, width: bounds.width - shift, height: bounds.height - top - bottom + 8))
+        return DockSpace.barFrame(center: center, size: size, in: CGRect(x: left, y: top, width: bounds.width - left - right - shift, height: bounds.height - top - bottom + 8))
     }
 
     /// バーは自分も動くので、画面の上のマウスの位置から計算する
@@ -335,8 +340,22 @@ final class IconView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
     var isSelected = false {
-        didSet { layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.24).cgColor : catching }
+        didSet { paint() }
     }
+    private var isHovered = false { didSet { paint() } }
+
+    private func paint() {
+        layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.24).cgColor : isHovered ? NSColor.white.withAlphaComponent(0.12).cgColor : catching
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { isHovered = true }
+    override func mouseExited(with event: NSEvent) { isHovered = false }
 
     var pictureFrame: CGRect { picture.frame }
 

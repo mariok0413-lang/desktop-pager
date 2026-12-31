@@ -21,7 +21,7 @@ enum PageColor {
     }
 }
 
-private let glide = Animation.timingCurve(0.22, 0.9, 0.25, 1, duration: 0.4)
+private let glide = Motion.glide
 
 /// デスクトップに置く切り替えバー。左右の矢印でページを替え、名前を押すとパネルが出る。ドラッグで好きな場所へ動かせる。
 struct SwitchBar: View {
@@ -37,7 +37,7 @@ struct SwitchBar: View {
             Button(action: open) {
                 HStack(spacing: 10) {
                     RoundedRectangle(cornerRadius: 3).fill(PageColor.color(page.color)).frame(width: 10, height: 10)
-                    Text(page.name).fontWeight(.semibold).lineLimit(1).transaction { $0.animation = nil }
+                    Text(page.name).fontWeight(.semibold).lineLimit(1).frame(maxWidth: 200).fixedSize(horizontal: page.name.count <= 12, vertical: false).transaction { $0.animation = nil }
                     if board.pages.count <= 12 {
                         HStack(spacing: 5) {
                             ForEach(Array(board.pages.enumerated()), id: \.element.id) { n, p in
@@ -114,7 +114,7 @@ struct ArrowButton: View {
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: step < 0 ? .leading : .trailing)
-        .opacity((edge.isOpen || model.dragging != nil) && model.board.isOn ? 1 : 0)
+        .opacity((edge.isOpen || model.dragging != nil) && model.isShowing ? 1 : 0)
         .animation(.easeOut(duration: 0.2), value: edge.isOpen)
         .animation(.easeOut(duration: 0.2), value: model.dragging != nil)
         .animation(.spring(duration: 0.35, bounce: 0.3), value: wide)
@@ -179,18 +179,12 @@ struct PagesPanel: View {
     let edge: SidePanel
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                Text("ページ").font(.headline)
-                Spacer()
-                SmallButton("ページを追加", "plus") { withAnimation(glide) { model.addPage() } }.disabled(model.access != .ready)
-                SmallButton("閉じる", "xmark") { edge.close() }
+        ZStack {
+            switch edge.page {
+            case .settings: SettingsView(updater: edge.updater) { edge.show(nil) }.transition(.move(edge: .trailing).combined(with: .opacity))
+            case .review: ReviewView(desk: edge.reviews) { if edge.page == .review { edge.show(nil) } }.transition(.move(edge: .trailing).combined(with: .opacity))
+            case nil: pages.transition(.move(edge: .leading).combined(with: .opacity))
             }
-            .padding(.leading, 16).padding(.trailing, 8).frame(height: 50)
-            Divider()
-            if model.access == .denied { AccessNote(model: model) } else { PageList(model: model) }
-            Divider()
-            footer
         }
         .frame(width: SidePanel.width)
         .background(.regularMaterial, in: .rect(cornerRadius: 14))
@@ -201,6 +195,26 @@ struct PagesPanel: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .offset(x: edge.isOpen ? 0 : SidePanel.width + 40)
         .animation(glide, value: edge.isOpen)
+    }
+
+    private var pages: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text("ページ").font(.headline)
+                Spacer()
+                SmallButton("ページを追加", "plus") { withAnimation(glide) { model.addPage() } }.disabled(model.access != .ready)
+                if edge.reviews.isAvailable { SmallButton("レビュー", "star.bubble") { edge.show(.review) } }
+                SmallButton("設定", "gearshape") { edge.show(.settings) }
+                SmallButton("閉じる", "xmark") { edge.close() }
+            }
+            .padding(.leading, 16).padding(.trailing, 8).frame(height: 50)
+            Divider()
+            UpdateNotice(updater: edge.updater)
+            ReviewNotice(desk: edge.reviews) { edge.show(.review) }
+            if model.access == .denied { AccessNote(model: model) } else { PageList(model: model) }
+            Divider()
+            footer
+        }
     }
 
     private var footer: some View {

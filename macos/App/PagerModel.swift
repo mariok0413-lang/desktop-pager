@@ -17,11 +17,14 @@ final class PagerModel {
     /// デスクトップにも切り替えバーを出すか。Mac はメニューバーから切り替えられるので、最初は出さない
     var showsBar = UserDefaults.standard.bool(forKey: "showsBar") { didSet { UserDefaults.standard.set(showsBar, forKey: "showsBar") } }
     /// 画面の大きさから決まる並べ方
-    var area = CGSize(width: 1200, height: 700)
+    var area = CGSize(width: 1200, height: 700) { didSet { if area != oldValue, access == .ready { reloadSoon() } } }
 
     @ObservationIgnored let folder: DesktopFolder
     @ObservationIgnored private let store: BoardStore
-    @ObservationIgnored private var watcher: (any DispatchSourceFileSystemObject)?
+    @ObservationIgnored private var watcher: FolderWatcher?
+    /// 前の分け方を読めなかった時は、上書きしない
+    @ObservationIgnored private var canSave = true
+    @ObservationIgnored private var readings = 0
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var pictureDates: [String: Date?] = [:]
@@ -29,7 +32,7 @@ final class PagerModel {
     init(folder: DesktopFolder = DesktopFolder(), store: BoardStore = .standard) {
         self.folder = folder
         self.store = store
-        board = store.load()
+        do { board = try store.load() } catch { (board, canSave, saveFailed) = (Board(), false, true) }
     }
 
     /// ページ分けをして、デスクトップに自前のアイコンを出している間
@@ -49,12 +52,18 @@ final class PagerModel {
 
     func reload() async {
         let folder = folder
+        readings += 1
+        let turn = readings
         let read = await Task.detached { try? folder.read() }.value
+        guard turn == readings else { return } // 後から始めた読み込みの方が新しい
         guard let read else {
-            // 使っている途中で読めなくなった時も、分け方は消さずに待つ
+            // 使っている途中で読めなくなった時も、分け方は消さずに待つ。許可されたら自分で気づく
             access = .denied
+            reloadSoon(after: .seconds(5))
             return
         }
+        // 急に全部なくなって見えた時は、フォルダの置き換わりかもしれないので、前の分け方を控えておく
+        if read.allSatisfy({ $0.file.name.hasPrefix("/") }), board.pages.contains(where: { $0.items.contains { !$0.isDisk } }) { store.keepCopy() }
         entries = Dictionary(read.map { ($0.file.name, $0) }, uniquingKeysWith: { a, _ in a })
         change { [area] in $0.sync(read.map(\.file), capacity: Grid(size: area).capacity) }
         access = .ready
@@ -62,10 +71,10 @@ final class PagerModel {
         await loadPictures(read)
     }
 
-    private func reloadSoon() {
+    private func reloadSoon(after wait: Duration = .milliseconds(250)) {
         reading?.cancel()
         reading = Task {
-            try? await Task.sleep(for: .milliseconds(250))
+            try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
             await reload()
         }
@@ -73,13 +82,10 @@ final class PagerModel {
 
     private func watch() {
         guard watcher == nil else { return }
-        let handle = Darwin.open(folder.url.path(percentEncoded: false), O_EVTONLY)
-        guard handle >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle, eventMask: [.write, .rename, .delete], queue: .main)
-        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.reloadSoon() } }
-        source.setCancelHandler { close(handle) }
-        source.resume()
-        watcher = source
+        watcher = FolderWatcher(folder.url) { [weak self] isReplaced in
+            if isReplaced { self?.watcher = nil } // フォルダごと替わった時は、読み直してから見張り直す
+            self?.reloadSoon()
+        }
     }
 
     private func loadPictures(_ read: [DesktopFolder.Entry]) async {
@@ -104,6 +110,7 @@ final class PagerModel {
         for page in next.pages where page.items.contains(where: { $0.cell == nil }) { next.settle(grid: Grid(size: area, count: page.items.count)) }
         guard next != board else { return }
         board = next
+        guard canSave else { return }
         do { try store.save(next); saveFailed = false } catch { saveFailed = true }
     }
 

@@ -23,7 +23,7 @@ internal static class Program
             return;
         }
         try { BuildAvaloniaApp().StartWithClassicDesktopLifetime(args); }
-        finally { RealIcons.Hide(false); }
+        finally { RealIcons.Restore(); }
     }
 
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect()

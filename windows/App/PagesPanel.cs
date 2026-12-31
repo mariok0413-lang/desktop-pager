@@ -11,7 +11,9 @@ using Path = Avalonia.Controls.Shapes.Path;
 
 namespace DesktopPager;
 
-/// <summary>ページの一覧と、下のスイッチ。</summary>
+internal enum Subpage { Settings, Review }
+
+/// <summary>ページの一覧と、下のスイッチ。設定とレビューも、この中で横に切り替える。</summary>
 internal sealed class PagesPanel : Border
 {
     private const double RowHeight = 58, EditorHeight = 142, Gap = 2;
@@ -23,11 +25,17 @@ internal sealed class PagesPanel : Border
     private readonly TextBlock _failed = Look.Text("ページの分け方を保存できませんでした", 12, color: "WarningBrush");
     private readonly StackPanel _denied;
     private readonly Button _add;
+    private readonly Control _pages;
+    private readonly SettingsPage _settings;
+    private readonly ReviewPage _review;
+    private readonly ReviewDesk _reviews;
     private bool _isFilling;
 
-    public PagesPanel(PagerModel model, Action close)
+    public Subpage? Side { get; private set; }
+
+    public PagesPanel(PagerModel model, Updater updater, ReviewDesk reviews, Action close)
     {
-        _model = model;
+        (_model, _reviews) = (model, reviews);
         Width = Edge.Width;
         HorizontalAlignment = HorizontalAlignment.Right;
         (Margin, CornerRadius, BorderThickness) = (new(0, 8, 8, 8), new(14), new(1));
@@ -36,13 +44,18 @@ internal sealed class PagesPanel : Border
 
         _add = Look.Small(Look.Plus, "ページを追加", model.AddPage);
         var shut = Look.Small(Look.Close, "閉じる", close);
+        var settings = Look.Small(Look.Gear, "設定", () => Show(Subpage.Settings));
+        var review = Look.Small(Look.Star, "レビュー", () => Show(Subpage.Review));
+        review.IsVisible = Review.IsAvailable;
         var head = new DockPanel { Height = 50, Margin = new(16, 0, 8, 0), LastChildFill = true };
         DockPanel.SetDock(shut, Dock.Right);
+        DockPanel.SetDock(settings, Dock.Right);
+        DockPanel.SetDock(review, Dock.Right);
         DockPanel.SetDock(_add, Dock.Right);
-        head.Children.AddRange([shut, _add, Look.Text("ページ", 15, true)]);
+        head.Children.AddRange([shut, settings, review, _add, Look.Text("ページ", 15, true)]);
 
-        (_power, var power) = Switch("ページ分けを使用", on => model.SetOn(on));
-        (_bar, var bar) = Switch("デスクトップに切り替えバーを表示", on => model.ShowsBar = on);
+        (_power, var power) = Look.Switch("ページ分けを使用", on => { if (!_isFilling) model.SetOn(on); });
+        (_bar, var bar) = Look.Switch("デスクトップに切り替えバーを表示", on => { if (!_isFilling) model.ShowsBar = on; });
         var note = Look.Text("オフにすると、すべてのアイコンを元のデスクトップの状態で表示します", 12, color: "SecondaryBrush");
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new(0, 0, 0, 6);
@@ -55,31 +68,57 @@ internal sealed class PagesPanel : Border
         _denied = new() { Margin = new(16), Spacing = 12, Children = { Look.Text("デスクトップを読み込めません", bold: true), why, again } };
         _scroll = new() { Content = _list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
-        var grid = new Avalonia.Controls.Grid { RowDefinitions = new("Auto,*,Auto") };
+        var grid = new Avalonia.Controls.Grid { RowDefinitions = new("Auto,Auto,*,Auto") };
+        var notices = new StackPanel { Children = { new UpdateNotice(updater), new ReviewNotice(reviews, () => Show(Subpage.Review)) } };
+        Avalonia.Controls.Grid.SetRow(notices, 1);
         var top = new Border { BorderThickness = new(0, 0, 0, 1), Child = head }.Set(BorderBrushProperty, "LineBrush");
-        Avalonia.Controls.Grid.SetRow(_scroll, 1);
-        Avalonia.Controls.Grid.SetRow(_denied, 1);
-        Avalonia.Controls.Grid.SetRow(foot, 2);
-        grid.Children.AddRange([top, _scroll, _denied, foot]);
-        Child = grid;
+        Avalonia.Controls.Grid.SetRow(_scroll, 2);
+        Avalonia.Controls.Grid.SetRow(_denied, 2);
+        Avalonia.Controls.Grid.SetRow(foot, 3);
+        grid.Children.AddRange([top, notices, _scroll, _denied, foot]);
+        _pages = grid;
+        _settings = new(updater, () => Show(null));
+        _review = new(reviews, () => { if (Side == Subpage.Review) Show(null); }, () => { if (Side == Subpage.Review) ShowPages(); });
+        // 影は外側の枠に付けたまま、横に動く中身だけを角丸で切り取る
+        Child = new Border { ClipToBounds = true, CornerRadius = new(13), Child = new Panel { Children = { _pages, _settings, _review } } };
+        Show(null, animated: false);
     }
 
-    private (ToggleSwitch, Control) Switch(string title, Action<bool> set)
+    /// <summary>設定やレビューを横から出す。null で一覧に戻る。</summary>
+    public void Show(Subpage? page, bool animated = true)
     {
-        var s = new ToggleSwitch { Focusable = false };
-        AutomationProperties.SetName(s, title);
-        s.IsCheckedChanged += (_, _) => { if (!_isFilling) set(s.IsChecked == true); };
-        var row = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(s, Dock.Right);
-        var text = Look.Text(title);
-        text.Background = Brushes.Transparent;
-        text.PointerPressed += (_, _) => { if (s.IsEnabled) s.IsChecked = s.IsChecked != true; };
-        row.Children.AddRange([s, text]);
-        return (s, row);
+        _reviews.ClearMessage();
+        Turn(page, animated);
+    }
+
+    /// <summary>送った後のお礼を残したまま、一覧へ戻る。</summary>
+    private void ShowPages() => Turn(null, true);
+
+    private void Turn(Subpage? page, bool animated)
+    {
+        if (_model.Editing is not null) _model.Edit(null);
+        if (page == Subpage.Settings) _settings.Opened();
+        Side = page;
+        Slide(_pages, page is null, -40, animated);
+        Slide(_settings, page == Subpage.Settings, 60, animated);
+        Slide(_review, page == Subpage.Review, 60, animated);
+    }
+
+    private void Slide(Control c, bool show, double from, bool animated)
+    {
+        c.Transitions = animated ? [Look.Moves(400), Look.Number(OpacityProperty, 300)] : null;
+        c.IsHitTestVisible = show;
+        if (show) c.IsVisible = true;
+        c.RenderTransform = Look.Shift(show ? 0 : from, 0);
+        c.Opacity = show ? 1 : 0;
+        // 引っ込む動きが終わってから隠す。その間に開き直していたら、そのまま残す
+        if (!show && animated) DispatcherTimer.RunOnce(() => { if (!c.IsHitTestVisible) c.IsVisible = false; }, TimeSpan.FromMilliseconds(420));
+        else if (!show) c.IsVisible = false;
     }
 
     public DropSpot? Find(PixelPoint p)
     {
+        if (Side is not null) return null;
         foreach (var (id, row) in _rows)
         {
             var at = row.PointToClient(p);
@@ -191,7 +230,7 @@ internal sealed class PagesPanel : Border
         private Control Editor(Page page)
         {
             var color = page.Color;
-            var name = new TextBox { Text = page.Name, MaxLength = Board.NameLimit, Watermark = "ページの名前" };
+            var name = new TextBox { Text = page.Name, Watermark = "ページの名前" };
             AutomationProperties.SetName(name, "ページの名前");
             void Save() => _model.SaveEdit(_id, name.Text ?? "", color);
             name.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Save(); e.Handled = true; } };

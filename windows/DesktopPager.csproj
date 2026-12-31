@@ -10,12 +10,14 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="Tests\**;bin\**;obj\**" />
-    <AvaloniaXaml Remove="Tests\**" />
-    <None Remove="Tests\**" />
+    <Compile Remove="Tests\**;setup\**;bin\**;obj\**" />
+    <AvaloniaXaml Remove="Tests\**;setup\**" />
+    <None Remove="Tests\**;setup\**" />
+    <AvaloniaResource Include="Assets\app.ico" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="11.2.5" />

@@ -6,7 +6,12 @@ import SwiftUI
 @MainActor @Observable
 final class SidePanel {
     static let width: CGFloat = 300
+    enum Page { case settings, review }
     private(set) var isOpen = false
+    /// パネルの中で開いている画面。なければページの一覧
+    private(set) var page: Page?
+    let updater = Updater()
+    let reviews = ReviewDesk()
 
     @ObservationIgnored private let model: PagerModel
     @ObservationIgnored private var panel: NSPanel?
@@ -19,6 +24,12 @@ final class SidePanel {
     init(model: PagerModel) {
         self.model = model
         followDrag()
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isOpen, let screen = NSScreen.screens.first else { return }
+                self.place(on: screen)
+            }
+        }
     }
 
     /// アイコンを持っている間は、パネルを開いていなくても、上の一覧と両端の矢印を出す
@@ -40,7 +51,7 @@ final class SidePanel {
             try? await Task.sleep(for: .milliseconds(420))
             if model.dragging == nil { strip?.orderOut(nil) }
             if model.dragging == nil, !isOpen { arrows.forEach { $0.orderOut(nil) } }
-            if !isOpen { panel?.orderOut(nil) }
+            if !isOpen { panel?.orderOut(nil); page = nil }
         }
     }
 
@@ -51,7 +62,15 @@ final class SidePanel {
 
     func toggle() { isOpen ? close() : open() }
 
+    func show(_ page: Page?) {
+        if page != nil { reviews.clearMessage() } // 送った後のお礼は、一覧に戻ってから見せる
+        model.editing = nil
+        withAnimation(Motion.glide) { self.page = page }
+    }
+
     func open() {
+        updater.checkIfDue()
+        reviews.refresh()
         guard !isOpen, let screen = NSScreen.screens.first else { return }
         if panel == nil { build() }
         place(on: screen)
@@ -65,6 +84,7 @@ final class SidePanel {
     func close() {
         guard isOpen else { return }
         isOpen = false
+        reviews.clearMessage()
         model.editing = nil
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []
@@ -95,13 +115,13 @@ final class SidePanel {
 
     private func place(on screen: NSScreen) {
         let v = screen.visibleFrame, w = Self.width + 28
-        panel?.setFrame(CGRect(x: screen.frame.maxX - w, y: v.minY, width: w, height: v.height), display: true)
+        panel?.setFrame(CGRect(x: v.maxX - w, y: v.minY, width: w, height: v.height), display: true)
         placeArrows(on: screen, panelOpen: true)
     }
 
     private func placeArrows(on screen: NSScreen, panelOpen: Bool) {
         let v = screen.visibleFrame
-        for (arrow, x) in zip(arrows, [screen.frame.minX, screen.frame.maxX - 62 - (panelOpen ? Self.width + 16 : 0)]) {
+        for (arrow, x) in zip(arrows, [v.minX, v.maxX - 62 - (panelOpen ? Self.width + 16 : 0)]) {
             arrow.setFrame(CGRect(x: x, y: v.midY - 60, width: 62, height: 120), display: true)
         }
     }
@@ -125,7 +145,7 @@ final class SidePanel {
 
     /// 名前を入力している間は、文字の入力と変換に任せる
     private func press(_ key: UInt16) -> Bool {
-        guard panel?.isKeyWindow == true, model.editing == nil else { return false }
+        guard panel?.isKeyWindow == true, model.editing == nil, page == nil else { return false }
         switch key {
         case 53: close()
         case 123: model.step(-1)

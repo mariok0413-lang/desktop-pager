@@ -18,8 +18,40 @@ internal static class RealIcons
 
     private static T Method<T>(nint o, int slot) => Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), slot * nint.Size));
 
-    /// <summary>今と違う時だけ切り替える。エクスプローラーが動いていない時は false。</summary>
-    public static bool Hide(bool hide)
+    /// <summary>隠している間だけ置く目印。アプリと見張り役が両方止まっても、次に戻せるようにする。
+    /// 中身が 1 なら、使う前から自分で非表示にしていた人なので、戻す時もそのままにする。</summary>
+    private static readonly string Mark = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPager", "icons-hidden");
+
+    public static bool Hide()
+    {
+        try
+        {
+            if (!File.Exists(Mark))
+            {
+                if (Use(null) is not { } before) return false;
+                Directory.CreateDirectory(Path.GetDirectoryName(Mark)!);
+                File.WriteAllText(Mark, before ? "1" : "0");
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // 戻せる用意ができない時は隠さない
+        return Use(true) is not null;
+    }
+
+    /// <summary>使う前の状態に戻す。隠していなければ何もしない。</summary>
+    public static bool Restore()
+    {
+        try
+        {
+            if (!File.Exists(Mark)) return true;
+            if (File.ReadAllText(Mark) != "1" && Use(false) is null) return false;
+            File.Delete(Mark);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>今と違う時だけ切り替えて、切り替える前に隠れていたかを返す。null なら調べるだけ。エクスプローラーが動いていない時は null を返す。</summary>
+    private static bool? Use(bool? hide)
     {
         nint browser = 0, view = 0, folder = 0;
         object? windows = null, desktop = null;
@@ -28,14 +60,16 @@ internal static class RealIcons
             windows = Activator.CreateInstance(Type.GetTypeFromCLSID(new("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))!)!;
             object place = 0, root = null!;
             desktop = ((dynamic)windows).FindWindowSW(ref place, ref root, 8, out int _, 1);
-            if (desktop is not IServices services) return false;
-            if (services.QueryService(TopBrowser, ShellBrowser, out browser) != 0) return false;
-            if (Method<GetView>(browser, 15)(browser, out view) != 0) return false; // IShellBrowser.QueryActiveShellView
-            if (Marshal.QueryInterface(view, in FolderView2, out folder) != 0) return false; // IFolderView2
-            if (Method<GetFlags>(folder, 25)(folder, out var now) == 0 && (now & NoIcons) != 0 == hide) return true;
-            return Method<SetFlags>(folder, 24)(folder, NoIcons, hide ? NoIcons : 0) == 0;
+            if (desktop is not IServices services) return null;
+            if (services.QueryService(TopBrowser, ShellBrowser, out browser) != 0) return null;
+            if (Method<GetView>(browser, 15)(browser, out view) != 0) return null; // IShellBrowser.QueryActiveShellView
+            if (Marshal.QueryInterface(view, in FolderView2, out folder) != 0) return null; // IFolderView2
+            if (Method<GetFlags>(folder, 25)(folder, out var now) != 0) return null;
+            var before = (now & NoIcons) != 0;
+            if (hide is not { } wanted || wanted == before) return before;
+            return Method<SetFlags>(folder, 24)(folder, NoIcons, wanted ? NoIcons : 0) == 0 ? before : null;
         }
-        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return false; }
+        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
         finally
         {
             foreach (var p in new[] { folder, view, browser }) if (p != 0) Marshal.Release(p);
@@ -54,6 +88,6 @@ internal static class RealIcons
     public static void Guard(int pid)
     {
         try { using var app = Process.GetProcessById(pid); app.WaitForExit(); } catch (ArgumentException) { }
-        for (var n = 0; n < 10 && !Hide(false); n++) Thread.Sleep(1000);
+        for (var n = 0; n < 10 && !Restore(); n++) Thread.Sleep(1000);
     }
 }

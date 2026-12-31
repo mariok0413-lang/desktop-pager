@@ -1,0 +1,89 @@
+name: Mac
+
+on:
+  pull_request:
+    paths: ["macos/**", ".github/workflows/mac.yml"]
+  push:
+    tags: ["mac-v*"]
+  # 手で動かすと、公開はせずに DMG だけを作って試せる
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Apple シリコンの macos-26 は混んで順番が来ないことがあるので、Intel の方を使う。
+# どちらで作っても、アプリは両方の Mac で動く形（ユニバーサル）になる。
+jobs:
+  test:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: テスト
+        run: >
+          xcodebuild test -project DesktopPager.xcodeproj -scheme DesktopPager
+          -destination 'platform=macOS' -derivedDataPath build
+
+  # mac-v0.1.0 のようなタグを付けると、DMG を作って Releases に「下書き」で載せる
+  release:
+    if: startsWith(github.ref, 'refs/tags/mac-v') || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: macos
+    steps:
+      - uses: actions/checkout@v4
+      - name: ビルド
+        run: |
+          version=()
+          case "$GITHUB_REF" in refs/tags/mac-v*) version=("MARKETING_VERSION=${GITHUB_REF_NAME#mac-v}") ;; esac
+          xcodebuild build -project DesktopPager.xcodeproj -scheme DesktopPager -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build ${version[@]+"${version[@]}"}
+      # 紹介ページはこの名前でダウンロード先を探すので、版が上がっても変えない
+      - name: DMG を作る
+        run: dmg/make-dmg.sh "build/Build/Products/Release/DesktopPager.app" DesktopPager.dmg
+      # 配る DMG から入れて、初めて開いた時に落ちないかを見る。証明書の名前（メールアドレス）が入っていないことも確かめる
+      - name: DMG から入れて開く
+        run: |
+          mkdir -p ../first-open && hdiutil attach -nobrowse -mountpoint /tmp/dp DesktopPager.dmg
+          ditto "/tmp/dp/DesktopPager.app" "/Applications/DesktopPager.app" && hdiutil detach /tmp/dp
+          app="/Applications/DesktopPager.app"
+          codesign --verify --deep --strict "$app"
+          codesign -dvv "$app" 2>&1 | tee ../first-open/sign.txt
+          if grep -q "Authority=" ../first-open/sign.txt; then echo "証明書の名前が入っている"; exit 1; fi
+          lipo -archs "$app/Contents/MacOS/DesktopPager" | tee -a ../first-open/sign.txt
+          # 使い捨ての Mac ではアイコンの読み込みが止まることがあるので、落ちないことだけを見る
+          open "$app"; sleep 6; screencapture -x ../first-open/1.png || true
+          sleep 20; screencapture -x ../first-open/2.png || true
+          pgrep -x "DesktopPager"
+          ls -lR "$HOME/Library/Application Support/DesktopPager" 2>/dev/null | tee -a ../first-open/sign.txt || true
+          ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i "DesktopPager" && exit 1 || true
+      - name: 開いた時の画面を置く
+        if: github.event_name == 'workflow_dispatch' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-open
+          path: first-open
+          retention-days: 3
+      - name: 試し用に置く
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPager-dmg
+          path: macos/DesktopPager.dmg
+          retention-days: 3
+      - name: 下書きのリリースを作る
+        if: startsWith(github.ref, 'refs/tags/mac-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          cp DesktopPager.dmg DesktopPager-Update.dmg &&
+          gh release create "$GITHUB_REF_NAME" DesktopPager.dmg DesktopPager-Update.dmg
+          --draft --verify-tag --title "DesktopPager for Mac ${GITHUB_REF_NAME#mac-v}" --generate-notes

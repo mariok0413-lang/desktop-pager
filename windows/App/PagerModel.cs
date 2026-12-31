@@ -13,17 +13,28 @@ internal sealed record DropSpot(string Key, Action Drop, Action? Hold = null, bo
 
 internal sealed class PagerModel
 {
-    private sealed class Saved { public bool ShowsBar { get; set; } = true; public double? BarX { get; set; } public double? BarY { get; set; } }
+    public sealed class Saved
+    {
+        public bool ShowsBar { get; set; } = true;
+        public double? BarX { get; set; }
+        public double? BarY { get; set; }
+        public bool ChecksForUpdates { get; set; } = true;
+        public DateTime? FirstUse { get; set; }
+        public bool AnsweredReviewNotice { get; set; }
+    }
 
-    private static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPager");
+    public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPager");
     private readonly BoardStore _store = new(Path.Combine(Home, "pages.json"));
     private readonly string _settingsFile = Path.Combine(Home, "settings.json");
     private readonly DesktopFolder _folder = new();
     private readonly Saved _saved = new();
-    private readonly Dictionary<string, DateTime> _pictureDates = [];
+    private readonly Dictionary<string, (DateTime, int)> _pictureDates = [];
     private readonly DispatcherTimer _soon, _hold;
     private DropSpot? _spot;
     private int _reading;
+    private DateTime _waitingSince;
+    /// <summary>前の分け方を読めなかった時は、上書きしない。</summary>
+    private readonly bool _canSave = true;
 
     public event Action? Changed;
     public Board Board { get; private set; }
@@ -43,7 +54,8 @@ internal sealed class PagerModel
 
     public PagerModel()
     {
-        Board = _store.Load();
+        try { Board = _store.Load(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { (Board, _canSave, SaveFailed) = (new(), false, true); }
         try { _saved = JsonSerializer.Deserialize<Saved>(File.ReadAllText(_settingsFile)) ?? _saved; } catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
         _soon = new(TimeSpan.FromMilliseconds(250), DispatcherPriority.Normal, (_, _) => { _soon!.Stop(); _ = Reload(); });
         _soon.Stop();
@@ -56,22 +68,34 @@ internal sealed class PagerModel
     public List<Item> Items(Page page) => page.Items.Where(i => Entries.ContainsKey(i.Name)).ToList();
     public Grid GridFor(Page page) => new(Area.Width, Area.Height, Items(page).Count);
 
-    public async Task Start()
-    {
-        await Reload();
-        _folder.Watch(() => Dispatcher.UIThread.Post(ReloadSoon));
-    }
+    public Task Start() => Reload();
 
-    public void ReloadSoon() { _soon.Stop(); _soon.Start(); }
+    /// <summary>続けて変わる間は少し待ってからまとめて読む。ずっと変わり続けていても、2秒に1回は読む。</summary>
+    public void ReloadSoon()
+    {
+        if (!_soon.IsEnabled) _waitingSince = DateTime.UtcNow;
+        else if (DateTime.UtcNow - _waitingSince > TimeSpan.FromSeconds(2)) return;
+        _soon.Stop();
+        _soon.Start();
+    }
 
     public async Task Reload()
     {
         var mine = ++_reading;
         List<DesktopFolder.Entry> read;
-        try { read = await Worker.Run(_folder.Read); }
+        try { read = await Worker.Files.Run(_folder.Read); }
         // 使っている途中で読めなくなった時も、分け方は消さずに待つ
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { IsDenied = true; Changed?.Invoke(); return; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            if (mine != _reading) return;
+            IsDenied = true;
+            Changed?.Invoke();
+            return;
+        }
         if (mine != _reading) return;
+        _folder.Watch(() => Dispatcher.UIThread.Post(ReloadSoon));
+        // 急に全部なくなって見えた時は、フォルダーの置き換わりかもしれないので、前の分け方を控えておく
+        if (read.All(e => e.File.Name.StartsWith("::")) && Board.Pages.Any(p => p.Items.Any(i => !i.IsSpecial))) _store.KeepCopy();
         Entries = read.ToDictionary(e => e.File.Name);
         (IsDenied, IsReady) = (false, true);
         if (!Change(b => b.Sync(read.Select(e => e.File).ToList(), new Grid(Area.Width, Area.Height).Capacity))) Changed?.Invoke();
@@ -80,10 +104,10 @@ internal sealed class PagerModel
         var open = Board.Page.Items.Select(i => i.Name).ToHashSet();
         var size = (int)Math.Ceiling(64 * Scaling);
         // ごみ箱は、空かどうかで絵が変わるので毎回読む
-        var wanted = read.Where(e => !Pictures.ContainsKey(e.File.Name) || _pictureDates.GetValueOrDefault(e.File.Name) != e.Changed || e.File.Name.StartsWith("::"));
+        var wanted = read.Where(e => !Pictures.ContainsKey(e.File.Name) || _pictureDates.GetValueOrDefault(e.File.Name) != (e.Changed, size) || e.File.Name.StartsWith("::"));
         foreach (var some in wanted.OrderByDescending(e => open.Contains(e.File.Name)).Chunk(24).ToList())
         {
-            var made = await Worker.Run(() => some.Select(e => Native.Picture(e.Path, size)).ToList());
+            var made = await Worker.Pictures.Run(() => some.Select(e => Native.Picture(e.Path, size)).ToList());
             if (mine != _reading) return;
             foreach (var (e, picture) in some.Zip(made))
             {
@@ -91,7 +115,7 @@ internal sealed class PagerModel
                 var bitmap = new WriteableBitmap(new PixelSize(p.Width, p.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
                 using (var f = bitmap.Lock()) for (var y = 0; y < p.Height; y++) Marshal.Copy(p.Pixels, y * p.Width * 4, f.Address + y * f.RowBytes, p.Width * 4);
                 Pictures[e.File.Name] = bitmap;
-                _pictureDates[e.File.Name] = e.Changed;
+                _pictureDates[e.File.Name] = (e.Changed, size);
             }
             Changed?.Invoke();
         }
@@ -114,7 +138,7 @@ internal sealed class PagerModel
         var text = BoardStore.Text(next);
         if (text == BoardStore.Text(Board)) return false;
         Board = next;
-        try { _store.Save(text); SaveFailed = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveFailed = true; }
+        if (_canSave) try { _store.Save(text); SaveFailed = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveFailed = true; }
         Changed?.Invoke();
         return true;
     }
@@ -159,29 +183,33 @@ internal sealed class PagerModel
         set { (_saved.BarX, _saved.BarY) = (value?.X, value?.Y); SaveSettings(); }
     }
 
-    private void SaveSettings()
+    public Saved Settings => _saved;
+
+    public void SaveSettings()
     {
-        try { Directory.CreateDirectory(Home); File.WriteAllText(_settingsFile, JsonSerializer.Serialize(_saved)); }
+        try { Directory.CreateDirectory(Home); File.WriteAllText(_settingsFile + ".new", JsonSerializer.Serialize(_saved)); File.Move(_settingsFile + ".new", _settingsFile, overwrite: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 }
 
-/// <summary>エクスプローラーの部品を使う読み取りは、画面を止めないように、専用の1本で順番に行う。</summary>
-internal static class Worker
+/// <summary>エクスプローラーの部品を使う作業は、画面を止めないように、専用のスレッドで順番に行う。
+/// 1つが長く待たされても、ほかが止まらないように分ける。</summary>
+internal sealed class Worker
 {
-    private static readonly BlockingCollection<Action> Jobs = [];
+    public static readonly Worker Files = new(), Pictures = new(), Shell = new();
+    private readonly BlockingCollection<Action> _jobs = [];
 
-    static Worker()
+    private Worker()
     {
-        var t = new Thread(() => { foreach (var job in Jobs.GetConsumingEnumerable()) job(); }) { IsBackground = true };
+        var t = new Thread(() => { foreach (var job in _jobs.GetConsumingEnumerable()) job(); }) { IsBackground = true };
         t.SetApartmentState(ApartmentState.STA);
         t.Start();
     }
 
-    public static Task<T> Run<T>(Func<T> work)
+    public Task<T> Run<T>(Func<T> work)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Jobs.Add(() => { try { done.SetResult(work()); } catch (Exception e) { done.SetException(e); } });
+        _jobs.Add(() => { try { done.SetResult(work()); } catch (Exception e) { done.SetException(e); } });
         return done.Task;
     }
 }

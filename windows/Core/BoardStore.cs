@@ -13,15 +13,31 @@ public sealed class BoardStore(string file)
 
     public string File => file;
 
-    /// <summary>読めない時は、壊れたファイルを消さずに横へ残し、最初の形で始める。</summary>
+    /// <summary>壊れている時は、ファイルを消さずに横へ残し、最初の形で始める。
+    /// 使用中などで読めない時や、横へ残せない時は、上書きで消さないように例外にする。</summary>
     public Board Load()
     {
         if (!System.IO.File.Exists(file)) return new();
-        try { if (Board.Checked(JsonSerializer.Deserialize<Board>(System.IO.File.ReadAllText(file), Options)) is { } b) return b; }
+        try { if (Board.Checked(JsonSerializer.Deserialize<Board>(Read(), Options)) is { } b) return b; }
         catch (JsonException) { }
         var kept = Path.Combine(Path.GetDirectoryName(file)!, $"pages-damaged-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.json");
-        try { System.IO.File.Move(file, kept); } catch (IOException) { }
+        System.IO.File.Move(file, kept);
         return new();
+    }
+
+    /// <summary>ウイルス対策ソフトなどが少しの間つかんでいることがあるので、何度か試す。</summary>
+    private string Read()
+    {
+        for (var n = 0; ; n++)
+            try { return System.IO.File.ReadAllText(file); }
+            catch (IOException) when (n < 4) { Thread.Sleep(150); }
+    }
+
+    /// <summary>今の保存を、1つ前のものとして残す。</summary>
+    public void KeepCopy()
+    {
+        try { System.IO.File.Copy(file, Path.Combine(Path.GetDirectoryName(file)!, "pages-previous.json"), overwrite: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static string Text(Board board) => JsonSerializer.Serialize(board, Options);
