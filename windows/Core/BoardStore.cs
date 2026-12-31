@@ -20,7 +20,7 @@ public sealed class BoardStore(string file)
         if (!System.IO.File.Exists(file)) return new();
         try { if (Board.Checked(JsonSerializer.Deserialize<Board>(Read(), Options)) is { } b) return b; }
         catch (JsonException) { }
-        var kept = Path.Combine(Path.GetDirectoryName(file)!, $"pages-damaged-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.json");
+        var kept = Path.Combine(Path.GetDirectoryName(file)!, $"pages-damaged-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}-{Guid.NewGuid().ToString("N")[..8]}.json");
         System.IO.File.Move(file, kept);
         return new();
     }

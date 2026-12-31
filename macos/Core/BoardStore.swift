@@ -14,7 +14,7 @@ struct BoardStore: Sendable {
         guard FileManager.default.fileExists(atPath: file.path) else { return Board() }
         let data = try Data(contentsOf: file)
         if let board = try? JSONDecoder().decode(Board.self, from: data) { return board }
-        let kept = file.deletingLastPathComponent().appending(path: "pages-damaged-\(Int(Date.now.timeIntervalSince1970 * 1000)).json")
+        let kept = file.deletingLastPathComponent().appending(path: "pages-damaged-\(Int(Date.now.timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).json")
         try FileManager.default.moveItem(at: file, to: kept)
         return Board()
     }
