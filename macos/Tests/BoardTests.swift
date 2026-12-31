@@ -114,6 +114,16 @@ struct BoardTests {
         #expect(b.page.items[2].cell == Cell(column: 0, row: 0))
     }
 
+    @Test func arrangingFillsFromTheTopRight() {
+        var board = Board()
+        board.sync(["a", "b", "c"].map { DesktopFile(name: $0, number: nil) }, capacity: 10)
+        let grid = Grid(size: CGSize(width: 208, height: 224))
+        board.put("a", at: Cell(column: 1, row: 1), grid: grid)
+        board.arrange(["c", "a", "b"], grid: grid)
+        let places = grid.places(of: board.page.items)
+        #expect(places["c"] == Cell(column: 0, row: 0) && places["a"] == Cell(column: 0, row: 1) && places["b"] == Cell(column: 1, row: 0))
+    }
+
     @Test func savingAndDamagedFiles() throws {
         let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -176,7 +186,7 @@ struct GridTests {
     }
 
     @Test func theStripAvoidsTheNotch() {
-        #expect(StripGeometry.height(menuBar: 30, notch: 0) == 50)
+        #expect(StripGeometry.height(menuBar: 30, notch: 0) == 80)
         #expect(StripGeometry.height(menuBar: 38, notch: 38) == 88)
     }
 }

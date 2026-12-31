@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var desktop: DesktopWindow?
     private var icon: MenuBarIcon?
     private let real = RealIcons()
+    private var showing: ShowDesktop?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -30,6 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             edge.reviews.refresh()
         }
         followIcons()
+        showing = ShowDesktop(isShowing: { [weak self] in self?.model?.isShowing == true }, isActive: { [weak self] in self?.model?.isShowing == true && self?.real.clickShowsDesktop == true })
+        showing?.onMenu = { [weak self] in self?.desktop?.openMenu(at: $0) }
+        showing?.onReveal = { [weak self] in self?.desktop?.yields = $0 }
+        #if DEBUG
+        // 確認用。クリックの代わりに、外から同じ動きを起こす
+        DistributedNotificationCenter.default().addObserver(forName: .init("DesktopPager.toggle"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showing?.toggle() } }
+        #endif
         // Mac の設定で本物を表示に戻されると二重に見えるので、時々見直す
         let check = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { if self?.model?.isShowing == true { self?.real.hide() } }
@@ -65,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { edge?.open(); return false }
-    func applicationWillTerminate(_ notification: Notification) { real.restore() }
+    func applicationWillTerminate(_ notification: Notification) { showing?.showAll(); real.restore() }
 }
 
 /// メニューバーの「‹ ページ名 ›」。左右の矢印でページを替え、名前を押すとパネルと矢印を出し入れする。右クリックでメニューを出す。
@@ -93,10 +101,13 @@ final class MenuBarIcon: NSObject {
     }
 
     private func update() {
-        let name = withObservationTracking { model.isShowing ? model.board.page.name : nil } onChange: { [weak self] in
+        let (name, image) = withObservationTracking {
+            let board = model.board
+            return model.isShowing ? (board.page.name, Self.selector(board.page.name, among: board.pages.map(\.name))) : (nil, Self.mark)
+        } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
         }
-        item.button?.image = name.map(Self.selector) ?? Self.mark
+        item.button?.image = image
         item.button?.toolTip = name.map { "DesktopPager：\($0)" } ?? "DesktopPager"
         item.button?.setAccessibilityLabel(item.button?.toolTip)
     }
@@ -123,14 +134,18 @@ final class MenuBarIcon: NSObject {
         path.stroke()
     }
 
-    /// メニューバーは場所が限られるので、長い名前は途中までにする
-    private static func selector(_ name: String) -> NSImage {
+    /// メニューバーは場所が限られるので、長い名前は途中までにする。
+    /// 続けて押しても矢印が動かないように、幅は一番長い名前に合わせる。ページが1つだけの間は、替える先がないので矢印を薄くする。
+    private static func selector(_ name: String, among names: [String]) -> NSImage {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
+        style.alignment = .center
         let text = NSAttributedString(string: name, attributes: [.font: NSFont.menuBarFont(ofSize: 0), .foregroundColor: NSColor.black, .paragraphStyle: style])
-        let size = text.size(), width = min(ceil(size.width) + 1, 110)
+        let size = text.size()
+        let widest = names.map { ($0 as NSString).size(withAttributes: [.font: NSFont.menuBarFont(ofSize: 0)]).width }.max() ?? size.width
+        let width = min(ceil(widest) + 1, 110)
         let image = NSImage(size: NSSize(width: width + arrow * 2, height: 18), flipped: true) { r in
-            NSColor.black.setStroke()
+            NSColor.black.withAlphaComponent(names.count > 1 ? 1 : 0.3).setStroke()
             chevron(x: 14, by: -4.5, height: 4.5, line: 1.8)
             chevron(x: r.maxX - 14, by: 4.5, height: 4.5, line: 1.8)
             text.draw(with: NSRect(x: arrow, y: (18 - size.height) / 2, width: width, height: size.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
@@ -141,12 +156,22 @@ final class MenuBarIcon: NSObject {
     }
 
     @objc private func clicked() {
-        guard let button = item.button, let event = NSApp.currentEvent else { return edge.clickedIcon() }
-        if event.type == .rightMouseDown || event.modifierFlags.contains(.control) { return showMenu() }
-        let x = button.convert(event.locationInWindow, from: nil).x, side = (button.bounds.width - (button.image?.size.width ?? 0)) / 2 + Self.arrow
-        if model.isShowing, event.type == .leftMouseDown, x < side { model.step(-1) }
-        else if model.isShowing, event.type == .leftMouseDown, x > button.bounds.width - side { model.step(1) }
-        else { edge.clickedIcon() }
+        guard let button = item.button else { return edge.clickedIcon() }
+        // 出来事の種類や場所の伝わり方は macOS の版で違うので、実際に押されているボタンと、画面の上のマウスの位置から決める
+        let event = NSApp.currentEvent, mouse = NSEvent.mouseLocation
+        let frame = button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) } ?? .zero
+        #if DEBUG
+        NSLog("メニューバー 種類=%ld 押している=%ld 出来事=%@ マウス=%@ ボタン=%@", event.map { Int($0.type.rawValue) } ?? -1, NSEvent.pressedMouseButtons,
+              NSStringFromPoint(event?.locationInWindow ?? .zero), NSStringFromPoint(mouse), NSStringFromRect(frame))
+        #endif
+        let isRight = [.rightMouseDown, .rightMouseUp].contains(event?.type) || NSEvent.pressedMouseButtons & 2 != 0
+        if isRight || NSEvent.modifierFlags.contains(.control) { return showMenu() }
+        let side = (frame.width - (button.image?.size.width ?? 0)) / 2 + Self.arrow
+        if model.isShowing, frame.minX...frame.maxX ~= mouse.x {
+            if mouse.x < frame.minX + side { return model.step(-1) }
+            if mouse.x > frame.maxX - side { return model.step(1) }
+        }
+        edge.clickedIcon()
     }
 
     private func showMenu() {

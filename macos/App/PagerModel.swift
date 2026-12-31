@@ -147,6 +147,41 @@ final class PagerModel {
         change { $0.put(name, at: cell, grid: grid) }
     }
 
+    enum Order: String, CaseIterable { case name = "名前", kind = "種類", changed = "変更日", created = "作成日", size = "サイズ" }
+
+    /// 開いているページのアイコンを、右上から順に並べ直す
+    func arrange(by order: Order) {
+        let keys: Set<URLResourceKey> = [.localizedTypeDescriptionKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
+        let list = items(of: board.page).compactMap { item in entries[item.name].map { ($0, try? $0.url.resourceValues(forKeys: keys)) } }
+        func byName(_ a: DesktopFolder.Entry, _ b: DesktopFolder.Entry) -> Bool { a.label.localizedStandardCompare(b.label) == .orderedAscending }
+        func newer(_ a: Date?, _ b: Date?) -> Bool? { a == b ? nil : (a ?? .distantPast) > (b ?? .distantPast) }
+        let sorted = list.sorted { a, b in
+            let isFirst: Bool? = switch order {
+            case .name: nil
+            case .kind: a.1?.localizedTypeDescription == b.1?.localizedTypeDescription ? nil : (a.1?.localizedTypeDescription ?? "").localizedStandardCompare(b.1?.localizedTypeDescription ?? "") == .orderedAscending
+            case .changed: newer(a.1?.contentModificationDate, b.1?.contentModificationDate)
+            case .created: newer(a.1?.creationDate, b.1?.creationDate)
+            case .size: a.1?.fileSize == b.1?.fileSize ? nil : (a.1?.fileSize ?? -1) > (b.1?.fileSize ?? -1)
+            }
+            return isFirst ?? byName(a.0, b.0)
+        }
+        let grid = grid(for: board.page)
+        change { $0.arrange(sorted.map(\.0.file.name), grid: grid) }
+    }
+
+    /// 壁紙のメニューで作ったフォルダを、右クリックした所へ置く。先に別の物があれば、空いている所のままにする
+    func placeNew(_ url: URL, at cell: Cell) {
+        Task {
+            await reload()
+            let name = url.lastPathComponent
+            guard let item = board.page.items.first(where: { $0.name == name || $0.number != nil && $0.number == (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier }) else { return }
+            guard !grid(for: board.page).places(of: items(of: board.page)).values.contains(cell) else { return }
+            put(item.name, at: cell)
+        }
+    }
+
+    func url(_ name: String) -> URL? { entries[name]?.url }
+
     func open(_ name: String) {
         guard let url = entries[name]?.url else { return }
         NSWorkspace.shared.open(url)

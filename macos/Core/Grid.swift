@@ -46,9 +46,9 @@ struct Grid: Equatable, Sendable {
 /// ドラッグ中だけ、画面の上に出すページの一覧
 enum StripGeometry {
     static let chip: CGFloat = 38
-    /// メニューバーの上に重ねる。カメラの切り欠きがある画面では、隠れないようにその下へ並べる。
+    /// 名前はメニューバーのすぐ下に並べる。画面の一番上まで物を運ぶと、Mac がミッションコントロールを開いてしまうため。
     static func height(menuBar: CGFloat, notch: CGFloat) -> CGFloat {
-        notch > 0 ? max(notch, menuBar) + chip + 12 : max(menuBar, chip + 12)
+        max(notch, menuBar, 24) + chip + 12
     }
 }
 

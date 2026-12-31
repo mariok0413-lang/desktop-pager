@@ -107,8 +107,10 @@ internal static class Native
 
     public sealed record MenuItem(string? Text, Action? Run = null, IReadOnlyList<MenuItem>? Children = null, bool Enabled = true);
 
-    /// <summary>右クリックのメニュー。選ばれたものを返す。</summary>
-    public static Action? Menu(nint owner, IReadOnlyList<MenuItem> items)
+    private const int Own = 0x7000;
+
+    /// <summary>右クリックのメニュー。選ばれたものを返す。fill で Windows の項目を上に足した時、それが選ばれたら番号を chosen に渡す。</summary>
+    public static Action? Menu(nint owner, IReadOnlyList<MenuItem> items, Func<nint, bool>? fill = null, Action<int>? chosen = null)
     {
         var runs = new List<Action?>();
         var made = new List<nint>();
@@ -122,19 +124,21 @@ internal static class Native
                 var text = i.Text.Replace("&", "&&");
                 if (i.Children is { } sub) { AppendMenu(m, 0x10, Build(sub), text); continue; }
                 runs.Add(i.Run);
-                AppendMenu(m, i.Enabled ? 0u : 1u, runs.Count, text);
+                AppendMenu(m, i.Enabled ? 0u : 1u, Own + runs.Count, text);
             }
             made.Add(m);
             return m;
         }
         var menu = Build(items);
+        fill?.Invoke(menu);
         GetCursorPos(out var p);
         // 先に前へ出しておかないと、外をクリックしてもメニューが閉じない
         SetForegroundWindow(owner);
         var id = TrackPopupMenuEx(menu, 0x102, p.X, p.Y, owner, 0);
         PostMessage(owner, 0, 0, 0);
         DestroyMenu(menu);
-        return id > 0 ? runs[id - 1] : null;
+        if (id is > 0 and < Own) chosen?.Invoke(id);
+        return id > Own ? runs[id - Own - 1] : null;
     }
 
     // シェル（エクスプローラー）の部品

@@ -245,11 +245,12 @@ internal sealed class Desk
     private void ShowMenu(string name)
     {
         if (!_model.Entries.TryGetValue(name, out var entry)) return;
-        var items = new List<Native.MenuItem> { new("開く", () => DesktopFolder.Open(entry)) };
-        if (!name.StartsWith("::")) items.Add(new("エクスプローラーで表示", () => DesktopFolder.Reveal(entry)));
+        var own = new List<Native.MenuItem>();
+        if (!name.StartsWith("::")) own.Add(new("エクスプローラーで表示", () => DesktopFolder.Reveal(entry)));
         var others = _model.Board.Pages.Where(p => p != _model.Board.Page).Select(p => new Native.MenuItem(p.Name, () => _model.Move(name, p.Id))).ToList();
-        if (others.Count > 0) items.AddRange([new(null), new("ページに移動", Children: others)]);
-        Pop(items);
+        if (others.Count > 0) own.Add(new("ページに移動", Children: others));
+        Focus();
+        if (!ShellMenu.Show(_edge.IsOpen ? _edge.Window : _focus, entry, [new(null), .. own])) Pop([new("開く", () => DesktopFolder.Open(entry)), .. own]);
     }
 
     /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>

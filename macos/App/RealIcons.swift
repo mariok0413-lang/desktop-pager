@@ -5,8 +5,10 @@ import Foundation
 @MainActor
 final class RealIcons {
     private static let domain = "com.apple.WindowManager" as CFString
-    /// 普段の表示と、ステージマネージャを使っている時の表示
-    private static let keys = ["StandardHideDesktopIcons", "HideDesktop"]
+    /// 普段の表示、ステージマネージャを使っている時の表示、「壁紙をクリックしてデスクトップを表示」。
+    /// 最後の物がオンだと、壁紙をクリックした時に、隠した本物のアイコンまで出てきて二重に見える。
+    private static let settings = [("StandardHideDesktopIcons", true), ("HideDesktop", true), ("EnableStandardClickToShowDesktop", false)]
+    private static let keys = settings.map(\.0)
     private static let original = "realIconsBefore"
     private(set) var isHiding = false
     private var hasGuard = false
@@ -23,9 +25,12 @@ final class RealIcons {
             saved.synchronize()
         }
         startGuard()
-        if Self.keys.contains(where: { Self.read($0) != true }) { Self.write(Self.keys.map { _ in true }) }
+        if Self.settings.contains(where: { Self.read($0) != $1 }) { Self.write(Self.settings.map(\.1)) }
         isHiding = true
     }
+
+    /// 使う前に「壁紙をクリックしてデスクトップを表示」をオフにしていた人には、代わりの動きもしない
+    var clickShowsDesktop: Bool { UserDefaults.standard.string(forKey: Self.original)?.split(separator: " ").dropFirst(2).first != "false" }
 
     func restore() {
         guard !Self.isDisabled, let before = UserDefaults.standard.string(forKey: Self.original) else { return }
@@ -52,7 +57,7 @@ final class RealIcons {
             sleep 2
             pgrep -U "$(id -u)" -x "$3" >/dev/null && exit
             before=$(defaults read "$2" realIconsBefore 2>/dev/null) || exit
-            for key in StandardHideDesktopIcons HideDesktop; do
+            for key in StandardHideDesktopIcons HideDesktop EnableStandardClickToShowDesktop; do
               value=${before%% *}; before=${before#* }
               if [ "$value" = none ]; then defaults delete com.apple.WindowManager $key; else defaults write com.apple.WindowManager $key -bool "$value"; fi
             done

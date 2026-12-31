@@ -160,6 +160,14 @@ struct Board: Codable, Equatable, Sendable {
         pages[current].items[i].cell = cell
     }
 
+    /// 開いているページの物を、渡した順に右上から並べる。順に入っていない物（外したディスクなど）は、空いた所へ
+    mutating func arrange(_ names: [String], grid: Grid) {
+        for i in pages[current].items.indices { pages[current].items[i].cell = nil }
+        for (n, name) in names.prefix(grid.capacity).enumerated() {
+            if let i = pages[current].items.firstIndex(where: { $0.name == name }) { pages[current].items[i].cell = Cell(column: n / grid.rows, row: n % grid.rows) }
+        }
+    }
+
     /// 場所の決まっていない物に、空いているマスを割り当てる
     mutating func settle(grid: Grid) {
         for p in pages.indices {

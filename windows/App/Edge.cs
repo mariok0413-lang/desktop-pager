@@ -28,6 +28,7 @@ internal sealed class Edge
 
     public bool IsOpen { get; private set; }
     public nint Handle => _panel.Handle();
+    public Window Window => _panel;
     public event Action? Changed;
 
     public Edge(PagerModel model, Updater updater, ReviewDesk reviews)

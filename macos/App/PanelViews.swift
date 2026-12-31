@@ -108,7 +108,7 @@ struct ArrowButton: View {
         .task(id: isOver) {
             while isOver, model.dragging != nil {
                 try? await Task.sleep(for: .milliseconds(650))
-                guard !Task.isCancelled, isOver, model.dragging != nil else { return }
+                guard !Task.isCancelled, isOver, model.dragging != nil, NSEvent.pressedMouseButtons & 1 != 0 else { return }
                 model.step(step)
             }
         }
@@ -156,7 +156,7 @@ private struct StripChip: View {
         .frame(maxWidth: 180).frame(height: StripGeometry.chip)
         .background(isOver ? AnyShapeStyle(PageColor.color(page.color).opacity(0.35)) : AnyShapeStyle(.primary.opacity(index == model.board.current ? 0.16 : 0.06)), in: .rect(cornerRadius: 9))
         .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(isOver ? PageColor.color(page.color) : .primary.opacity(0.12), lineWidth: isOver ? 2 : 1) }
-        // 細いメニューバーの上でも落としやすいように、画面の一番上まで受け取る
+        // 少し行き過ぎても落とせるように、画面の一番上まで受け取る
         .frame(maxHeight: .infinity, alignment: .bottom)
         .contentShape(.rect)
         .scaleEffect(isOver ? 1.05 : 1, anchor: .bottom)
@@ -169,7 +169,8 @@ private struct StripChip: View {
         .task(id: isOver) {
             guard isOver else { return }
             try? await Task.sleep(for: .milliseconds(650))
-            if !Task.isCancelled, isOver, model.dragging != nil { model.go(to: index) }
+            if !Task.isCancelled, isOver, model.dragging != nil, NSEvent.pressedMouseButtons & 1 != 0 { // 手を離した後に、遅れて開かないように
+                model.go(to: index) }
         }
     }
 }

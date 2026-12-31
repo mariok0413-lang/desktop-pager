@@ -8,6 +8,8 @@ final class DesktopWindow {
     private let model: PagerModel
     private let edge: SidePanel
     private let window: NSWindow
+    private var isMenuOpen = false
+    private var menuWait: Timer?
     let desk: DeskView
 
     init(model: PagerModel, edge: SidePanel) {
@@ -28,6 +30,42 @@ final class DesktopWindow {
             MainActor.assumeIsolated { self?.place() }
         }
         update()
+    }
+
+    /// 本物のアイコンが出ている間、二重に見えないように引っ込める
+    var yields = false {
+        didSet {
+            window.ignoresMouseEvents = yields
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.15; window.animator().alphaValue = yields ? 0 : 1 }
+        }
+    }
+
+    /// 壁紙の右クリックメニュー。mouse は画面全体での場所
+    func openMenu(at mouse: NSPoint) {
+        guard model.isShowing, !yields, !isMenuOpen else { return }
+        isMenuOpen = true
+        let before = NSWorkspace.shared.frontmostApplication
+        // ほかのアプリが前にあると、メニューがすぐに閉じてしまう。Finder と同じように、先に自分が前に出る
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+        let limit = Date.now.addingTimeInterval(0.3)
+        // Task の中でメニューや確認の画面を開くと、閉じるまでほかの Task が全部止まるので、タイマーから開く
+        let wait = Timer(timeInterval: 0.015, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard NSApp.isActive || Date.now > limit else { return }
+                self?.menuWait?.invalidate()
+                self?.popMenu(at: mouse, before: before)
+            }
+        }
+        RunLoop.main.add(wait, forMode: .common)
+        menuWait = wait
+    }
+
+    private func popMenu(at mouse: NSPoint, before: NSRunningApplication?) {
+        defer { isMenuOpen = false }
+        let point = desk.convert(window.convertPoint(fromScreen: mouse), from: nil)
+        let isChosen = desk.deskMenu(at: point).popUp(positioning: nil, at: point, in: desk)
+        // 何も選ばずに閉じた時は、使っていたアプリに戻す
+        if !isChosen, NSApp.activationPolicy() != .regular { before?.activate() }
     }
 
     /// メニューバーのある画面に合わせる
@@ -223,6 +261,11 @@ final class DeskView: NSView, NSDraggingSource {
 
     func open(_ name: String) { model.open(name) }
 
+    func deskMenu(at p: CGPoint) -> NSMenu {
+        let cell = model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y))
+        return DeskMenu.make(folder: model.folder.url, sort: { [model] in model.arrange(by: $0) }, placed: { [model] in model.placeNew($0, at: cell) })
+    }
+
     func menu(for name: String) -> NSMenu {
         let menu = NSMenu()
         func add(_ title: String, to menu: NSMenu, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
@@ -230,8 +273,7 @@ final class DeskView: NSView, NSDraggingSource {
             menu.addItem(item)
             return item
         }
-        _ = add("開く", to: menu) { [model] in model.open(name) }
-        _ = add("Finderに表示", to: menu) { [model] in model.reveal(name) }
+        if let url = model.url(name) { IconMenu.fill(menu, url: url, isDisk: name.hasPrefix("/")) { [model] in model.reveal(name) } }
         let others = model.board.pages.filter { $0.id != model.board.page.id }
         if !others.isEmpty {
             menu.addItem(.separator())
