@@ -92,13 +92,13 @@ func doublePaper() {
     let to = CGImageDestinationCreateWithURL(file as CFURL, "public.tiff" as CFString, 2, nil)!; CGImageDestinationAddImage(to, image, nil); CGImageDestinationAddImage(to, image, nil); print("2枚の絵", CGImageDestinationFinalize(to))
     do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
 }
-if ["1", "4", "5", "8"].contains(mode) { paper(0.3); pause(2) }
+if ["1", "4", "5", "8", "11"].contains(mode) { paper(0.3); pause(2) }
 // 壁紙の画像を自分で選んだ時
 if mode == "9" {
     doublePaper(); pause(2); let to = URL.applicationSupportDirectory.appending(path: "DesktopPager"); try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
     try! FileManager.default.copyItem(at: URL(filePath: root + "/gray0.3.png"), to: to.appending(path: "wallpaper-image"))
 }
-if ["2", "6"].contains(mode) { doublePaper(); pause(2) }
+if ["2", "6", "12"].contains(mode) { doublePaper(); pause(2) }
 // 「写真」などの壁紙で、Mac が代わりに返す決まった絵
 if mode == "7" { do { try NSWorkspace.shared.setDesktopImageURL(URL(filePath: "/System/Library/CoreServices/DefaultDesktop.heic"), for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3) }
 print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
@@ -111,13 +111,13 @@ func checkLog() {
     if mode == "3" { return check("最初の設定では、動作ログを書かない", text.isEmpty) }
     try? text.write(toFile: out + "/action-log.txt", atomically: true, encoding: .utf8)
     let names = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []).filter { $0.count > 3 } + ((board()["pages"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.filter { $0.count > 2 && !$0.hasPrefix("ページ") && $0 != "デスクトップ" } + ["Calculator", "計算機"]
-    if ["5", "6", "1", "2"].contains(mode) { print("動作ログ\n" + text) }
+    if ["5", "6", "1", "2", "11", "12"].contains(mode) { print("動作ログ\n" + text) }
     check("動作ログに出来事が残る", text.contains("記録を開始") && text.contains("ページ "), "\(text.split(separator: "\n").count)行")
     check("動作ログに名前が入らない", !names.contains { text.contains($0) }, "\(names.filter { text.contains($0) })")
 }
 try! app.run(); pause(7)
 shot("start"); print(state()); // 壁紙の絵が分かる時は、Mac の設定を変えない
-if ["2", "6", "7"].contains(mode) { check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden()) } else { pause(4); check("絵が分かる時は、Mac の設定を変えない", hidden() == "" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", hidden()) }
+if ["2", "6", "7", "12"].contains(mode) { check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden()) } else { pause(4); check("絵が分かる時は、Mac の設定を変えない", hidden() == "" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", hidden()) }
 for w in windows() { print("窓", w[kCGWindowLayer as String]!, rect(w)) }
 check("ページに入れていない物は最初のページ", pages().count == 3 && items(1).count == 40 && items(0).count >= 96, state())
 // メニューバーのアイコンは、別の持ち主の窓に描かれることがあるので、読み上げ用の情報からも探す
@@ -269,6 +269,31 @@ if mode == "7" {
     pause(3); let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""
     check("代わりの絵を、本当の壁紙と思い込まない", text.contains("記録を開始") && !text.contains("壁紙の下敷き：auto"), text)
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
+// デスクトップを広げたり、ページを替えたりをくり返した後も、どのページでも壁紙のクリックが効くか。12番は、壁紙の絵が分からない時
+if ["11", "12"].contains(mode) {
+    let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
+    sh("open -a Calculator"); pause(3)
+    func current() -> Int { board()["current"] as? Int ?? -1 }
+    func go(_ n: Int) { for _ in 0..<6 where current() != n { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(0.15); _ = until(1) { current() == n || true } } }
+    func calm() { for _ in 0..<3 where !onScreen(calc) { spread(); _ = until(3) { onScreen(calc) } }; pause(0.6) }
+    var bad: [String] = []
+    for turn in 1...9 {
+        // 広げたまま替える・広がる途中で替える・替えてすぐ広げる
+        calm(); go(turn % 2 + 1); pause(0.5)
+        switch turn % 3 {
+        case 0: spread(); pause(1.3); go(2); pause(0.3); go(0)
+        case 1: spread(); pause([0.05, 0.15, 0.3][turn / 3]); go(0)
+        default: go(2); spread(); pause(0.1); go(1); spread(); pause(0.4); go(0)
+        }
+        for n in [0, turn % 2 + 1] {
+            calm(); go(n); pause(1)
+            click(wall); let hid = until(3) { !onScreen(calc) }; pause(0.9); click(wall); let back = until(3) { onScreen(calc) }; pause(0.6)
+            if !hid || !back || current() != n { bad.append("\(turn)回目 ページ\(n + 1) 出る=\(hid) 戻る=\(back) 今=\(current() + 1)"); shot("stuck\(turn)-\(n)") }
+        }
+    }
+    check("どのページでも、いつでも壁紙のクリックが効く", bad.isEmpty, "\(bad)")
+    checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 同じ操作を、最初のページ（Mac そのまま）と自前のページで行って比べる。6番は、壁紙の絵が分からない時
 if ["5", "6"].contains(mode) {
