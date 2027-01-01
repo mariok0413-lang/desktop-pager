@@ -9,7 +9,7 @@ enum IconMenu {
         let menu = NSMenu()
         @discardableResult func add(_ title: String, _ symbol: String? = nil, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
             let item = ActionItem(title: title, run: run)
-            item.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+            if let symbol { item.show(NSImage(systemSymbolName: symbol, accessibilityDescription: nil)) }
             menu.addItem(item)
             return item
         }
@@ -80,6 +80,7 @@ enum IconMenu {
     static func importItem() -> NSMenuItem {
         let item = NSMenuItem(title: "iPhoneまたはiPadから読み込む", action: nil, keyEquivalent: "")
         item.identifier = NSMenuItem.importFromDeviceIdentifier
+        item.show(NSImage(systemSymbolName: "iphone", accessibilityDescription: nil))
         return item
     }
 
@@ -102,7 +103,7 @@ enum IconMenu {
             let item = ActionItem(title: FileWork.label(app).replacing(/\.app$/, with: "") + (app == normal ? "（デフォルト）" : "")) { space.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
             let icon = space.icon(forFile: app.path(percentEncoded: false))
             icon.size = NSSize(width: 16, height: 16)
-            item.image = icon
+            item.show(icon)
             menu.addItem(item)
             if n == 0, app == normal, apps.count > 1 { menu.addItem(.separator()) }
         }
@@ -114,6 +115,16 @@ enum IconMenu {
             if panel.runModal() == .OK, let app = panel.url { space.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
         })
         return menu
+    }
+}
+
+extension NSMenuItem {
+    /// 項目に絵を付ける。macOS 27 からは、見せると指定しないと隠れる
+    func show(_ picture: NSImage?) {
+        image = picture
+        #if compiler(>=6.4)
+        if #available(macOS 27, *) { preferredImageVisibility = .visible }
+        #endif
     }
 }
 

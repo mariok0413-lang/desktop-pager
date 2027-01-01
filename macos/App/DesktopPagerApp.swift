@@ -192,7 +192,7 @@ final class MenuBarIcon: NSObject {
         let menu = NSMenu()
         for (n, page) in model.board.pages.enumerated() {
             let row = ActionItem(title: page.name) { [model] in model.go(to: n) }
-            row.image = PageColor.dot(page.color)
+            row.show(PageColor.dot(page.color))
             row.state = model.board.isOn && n == model.board.current ? .on : .off
             menu.addItem(row)
         }

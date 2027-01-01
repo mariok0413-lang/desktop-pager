@@ -481,7 +481,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
             let move = menu.addItem(withTitle: "ページに移動", action: nil, keyEquivalent: "")
             let list = NSMenu()
             for page in others {
-                add(page.name, to: list) { [model] in model.move(names, to: page.id) }.image = PageColor.dot(page.color)
+                add(page.name, to: list) { [model] in model.move(names, to: page.id) }.show(PageColor.dot(page.color))
             }
             move.submenu = list
         }
