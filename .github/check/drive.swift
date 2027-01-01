@@ -111,6 +111,50 @@ func find(_ name: String) -> CGPoint? {
     }
     return look(AXUIElementCreateApplication(app.processIdentifier), 0)
 }
+func running(_ id: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: id).first }
+func onScreen(_ id: String) -> Bool {
+    guard let pid = running(id)?.processIdentifier else { return false }
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && rect($0).height > 60 }
+}
+// 「デスクトップを表示」の間の枠を、本物（最初のページ）と自前（ページ 2）で点ごとに比べる
+if CommandLine.arguments.last == "4" {
+    let wall = CGPoint(x: 330, y: screen.height * 0.82)
+    func hasFrame() -> Bool { windows().contains { $0[kCGWindowLayer as String] as? Int == 18 } }
+    func picture(_ n: String) -> NSBitmapImageRep { shot(n); let f = "\(out)/\(String(format: "%02d", shots))-\(n).png"; return NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: f)))! }
+    // 端からの深さごとの、明るさの残り具合
+    func profile(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> [String: [Double]] {
+        let w = a.pixelsWide, h = a.pixelsHigh, s = Double(w) / screen.width
+        func light(_ r: NSBitmapImageRep, _ x: Int, _ y: Int) -> Double { let c = r.colorAt(x: x, y: y)!; return c.redComponent + c.greenComponent + c.blueComponent }
+        func line(_ spots: [(Int, Int)]) -> Double { let p = spots.map { light(a, $0.0, $0.1) }.reduce(0, +), q = spots.map { light(b, $0.0, $0.1) }.reduce(0, +); return p > 0 ? (q / p * 1000).rounded() / 1000 : 0 }
+        let depth = Array(stride(from: 0.0, to: 44, by: 1)).map { Int($0 * s) }
+        return ["左": depth.map { d in line((0..<60).map { (d, h * 4 / 10 + $0 * 3) }) }, "右": depth.map { d in line((0..<60).map { (w - 1 - d, h * 8 / 10 + $0 * 2) }) },
+                "上": depth.map { d in line((0..<60).map { (w * 4 / 10 + $0 * 3, d) }) }, "下": depth.map { d in line((0..<60).map { (w / 10 + $0 * 3, h - 1 - d) }) },
+                "左下の角": depth.map { d in line((0..<6).map { (d + $0 % 2, h - 1 - d - $0 / 2) }) }]
+    }
+    func go(_ n: Int) { var c = 0; while board()["current"] as? Int != n, c < 6 { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1.2); c += 1 } }
+    sh("osascript -e 'tell application id \"com.apple.finder\" to close every window'")
+    for look in ["light", "dark"] {
+        sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")'"); pause(3)
+        var all: [[String: [Double]]] = []
+        for n in [0, 1] {
+            go(n); mouse(.mouseMoved, wall); pause(1.5); let a = picture("\(look)-\(n)-before")
+            click(wall); pause(2); let b = picture("\(look)-\(n)-out"); let p = profile(a, b); all.append(p)
+            for (k, v) in p.sorted(by: { $0.key < $1.key }) { print(look, n == 0 ? "本物" : "自前", k, v) }
+            if n == 1 { check("\(look)：窓が1つもなくても枠が出る", hasFrame()) }
+            click(wall); pause(1.5); let c = profile(a, picture("\(look)-\(n)-again")); check("\(look)：もう一度で枠が消える \(n)", c["左"]![4] > 0.97 && (n == 0 || !hasFrame()), "\(c["左"]![4])")
+        }
+        for k in all[0].keys.sorted() { let gap = zip(all[0][k]!, all[1][k]!).map { abs($0 - $1) }; check("\(look)：枠が本物と同じ（\(k)）", gap.filter { $0 > 0.04 }.count <= 1, "違い \(gap.max()!) 深さ \(gap.firstIndex(of: gap.max()!)!)") }
+    }
+    go(1)
+    // アプリの窓がある時
+    let calc = "com.apple.calculator"; sh("open -a Calculator"); pause(3)
+    click(wall); check("窓を隠して枠が出る", until(4) { !onScreen(calc) && hasFrame() }); pause(1); click(wall); check("戻ると枠が消える", until(4) { onScreen(calc) && !hasFrame() }); pause(1)
+    click(wall); pause(2.5); sh("open /Applications"); check("新しい窓を開くと、枠が消えて全部戻る", until(5) { onScreen(calc) && onScreen("com.apple.finder") && !hasFrame() }); pause(1)
+    click(wall); pause(2.5); check("枠が出ている", hasFrame()); print("ミッションコントロール", mission()); check("ミッションコントロールの間は枠を出さない", !hasFrame()); key(53); pause(2); check("終わると枠が戻る", hasFrame())
+    click(wall); check("最後に全部戻る", until(4) { onScreen(calc) && !hasFrame() }, "\(order())")
+    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
 // 壁紙の最初のクリックだけを、短く試す
 if CommandLine.arguments.last == "3" {
     let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
@@ -286,12 +330,6 @@ sh("echo x > \(root)/Desktop/new-file.txt"); pause(2); check("新しいファイ
 sh("mv \(root)/Desktop/new-file.txt \(root)/Desktop/renamed.txt"); pause(2); check("名前が変わっても残る", item("renamed.txt") != nil && item("new-file.txt") == nil)
 right(CGPoint(x: trayRect().midX, y: 15)); shot("tray-menu"); key(53)
 // 壁紙のクリックでアプリを隠し、もう一度で戻す
-func running(_ id: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: id).first }
-func onScreen(_ id: String) -> Bool {
-    guard let pid = running(id)?.processIdentifier else { return false }
-    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && rect($0).height > 60 }
-}
 let calc = "com.apple.calculator", finder = "com.apple.finder"
 sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3)
 let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
@@ -388,7 +426,7 @@ typealias Dock = @convention(c) (CFString, Int32) -> Int32
 let dock = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: Dock.self)
 func spread() { _ = dock("com.apple.showdesktop.awake" as CFString, 0) }
 func covered() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) } }
-func ours() -> Double { windows().first { rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
+func ours() -> Double { windows().first { $0[kCGWindowLayer as String] as? Int != 18 && rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
 if part == "1" {
     sh("open /Applications"); pause(1.5); sh("open -a Calculator"); pause(1.5)
     for turn in 1...2 {

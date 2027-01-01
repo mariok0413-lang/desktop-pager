@@ -16,7 +16,11 @@ final class ShowDesktop {
     /// 隠したアプリ。手前にあった順
     private var hidden: [NSRunningApplication] = []
     /// アプリを隠して、デスクトップを出している間
-    private var isOut = false
+    private var isOut = false { didSet { border.set(isOut) } }
+    private let border = DesktopFrame()
+    /// 隠し終わった時に残っていたウィンドウ。この後に増えた物だけを「新しく開いた」と数える
+    private var settled: Set<CGWindowID>?
+    private var opened = 0
     private var outSince = Date.distantPast
     private var hiding: Task<Void, Never>?
     private var observers: [any NSObjectProtocol] = []
@@ -77,7 +81,7 @@ final class ShowDesktop {
     private func isOnWallpaper() -> Bool {
         let mouse = NSEvent.mouseLocation
         guard !isRevealed, let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }), let main = NSScreen.screens.first else { return false }
-        let point = CGPoint(x: mouse.x, y: main.frame.maxY - mouse.y), windows = Self.windows()
+        let point = CGPoint(x: mouse.x, y: main.frame.maxY - mouse.y), own = border.ids, windows = Self.windows().filter { !own.contains($0.id) }
         // メニューを閉じるためのクリックでは動かない
         guard !Self.isMission(windows), !windows.contains(where: { $0.layer == Int(CGWindowLevelForKey(.popUpMenuWindow)) }) else { return false }
         let isCovered = windows.contains { w in
@@ -144,7 +148,9 @@ final class ShowDesktop {
 
     private func hideAll() {
         let apps = Self.apps()
-        guard !apps.isEmpty else { return }
+        (settled, opened) = (nil, 0)
+        // ウィンドウが1つもない時も、Mac と同じように枠だけは出す
+        guard !apps.isEmpty else { return (isOut, outSince) = (true, .distantPast) }
         hidden = (apps + hidden.filter { old in !apps.contains(old) }).filter { !$0.isTerminated }
         (isOut, outSince) = (true, .now)
         // Mac は、普通のアプリを1つも残さずに隠すことを断り、別のアプリを前に出してしまう。
@@ -197,12 +203,27 @@ final class ShowDesktop {
         ]
     }
 
+    /// デスクトップを出している間に新しいウィンドウが開いたら、Mac の機能と同じように終わる。ミッションコントロールの間は枠を引っ込める
+    private func follow(_ windows: [Window]) {
+        guard !Self.isMission(windows) else { return border.set(false) }
+        border.set(true)
+        guard Date.now.timeIntervalSince(outSince) > 1.5, NSEvent.pressedMouseButtons == 0 else { return opened = 0 }
+        let shown = Set(windows.filter { w in
+            w.layer == 0 && w.frame.width > 40 && w.frame.height > 40 && NSRunningApplication(processIdentifier: w.pid).map { $0.activationPolicy == .regular && $0 != .current } == true
+        }.map(\.id))
+        guard let settled else { return settled = shown }
+        // クリックの途中で一瞬だけ出る物と区別するため、しばらく続いてから
+        opened = shown.isSubset(of: settled) ? 0 : opened + 1
+        if opened > 5 { showAll(raises: false) }
+    }
+
     // MARK: Mac の機能で出た時
 
     /// キーやトラックパッド、ホットコーナーで「デスクトップを表示」にすると、隠してある本物のアイコンまで出てくる。
     /// その時は Mac の方をすぐに閉じ、自前のアイコンを見せたまま、同じ動きを代わりに行う。
     /// 普段は、Mac が本物のアイコンの手前に1枚の覆いを置いている。それがある間は、何も調べなくてよい
     private func watch() {
+        if isOut { follow(Self.windows()) }
         guard isShowing() else { (cover, sawCover, tries.count) = (nil, false, 0); return set(false) }
         if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { tries.count = 0; return set(false) }
         let windows = Self.windows()
