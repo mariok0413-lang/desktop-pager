@@ -74,6 +74,9 @@ do {
     try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, 55...150), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
 }
 let mode = CommandLine.arguments.last ?? ""
+typealias Dock = @convention(c) (CFString, Int32) -> Int32
+let dock = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: Dock.self)
+func spread() { _ = dock("com.apple.showdesktop.awake" as CFString, 0) }
 func paper(_ white: Double) {
     let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSGradient(starting: NSColor(white: white - 0.1, alpha: 1), ending: NSColor(white: white + 0.1, alpha: 1))!.draw(in: NSRect(x: 0, y: 0, width: 1920, height: 1080), angle: 0); NSGraphicsContext.current = nil
@@ -211,7 +214,7 @@ if ["5", "6"].contains(mode) {
         while board()["current"] as? Int != n { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
         sh("open /Applications"); pause(1.5); var way: [String] = []
         func start() { for _ in 0..<3 where hasFrame() || !onScreen(calc) { spread(); pause(1.5); if onScreen(calc) { break } }; sh("open -a Calculator"); pause(1.5); mouse(.mouseMoved, wall) }
-        func now(_ name: String) { pause(1.3); way.append(state(name)) }
+        func now(_ name: String) { pause(1.3); way.append(state(name)); print(" ", n, state(name)); fflush(stdout) }
         sh("open -a Calculator"); pause(2)
         start(); now("始め"); click(wall); now("クリック"); click(wall); now("もう一度")
         start(); click(wall); pause(1.5); sh("open -a Calculator"); now("出して電卓"); start()
@@ -496,9 +499,6 @@ if part == "1" {
     sh("open -a Calculator"); pause(2); click(empty); check("ほかのアプリを使っていた時は、選択が残っていても1回で隠れる", until(4) { !onScreen(calc) }); click(empty); pause(1); right(empty); shot("blank-menu-calc"); check("電卓を使っている時も余白の右クリック", menuIsOpen() && find("新規フォルダ") != nil); key(53); pause(0.5)
 }
 // 指で広げる・F11 と同じ「デスクトップを表示」
-typealias Dock = @convention(c) (CFString, Int32) -> Int32
-let dock = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: Dock.self)
-func spread() { _ = dock("com.apple.showdesktop.awake" as CFString, 0) }
 func covered() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) } }
 func ours() -> Double { windows().first { $0[kCGWindowLayer as String] as? Int != 18 && rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
 if part == "1" {
