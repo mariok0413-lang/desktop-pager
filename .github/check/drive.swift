@@ -134,6 +134,11 @@ if CommandLine.arguments.last == "4" {
     }
     func go(_ n: Int) { var c = 0; while board()["current"] as? Int != n, c < 6 { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1.2); c += 1 } }
     sh("osascript -e 'tell application id \"com.apple.finder\" to close every window'")
+    // 真っ黒な壁紙では枠が見えないので、明るい灰色にする
+    let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSColor(white: 0.78, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 1920, height: 1080).fill(); NSGraphicsContext.current = nil
+    let paper = URL(filePath: root + "/gray.png"); try! gray.representation(using: .png, properties: [:])!.write(to: paper)
+    do { try NSWorkspace.shared.setDesktopImageURL(paper, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3)
     for look in ["light", "dark"] {
         sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")'"); pause(3)
         var all: [[String: [Double]]] = []
