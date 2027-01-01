@@ -208,14 +208,14 @@ if CommandLine.arguments.last == "4" {
 if ["5", "6"].contains(mode) {
     let calc = "com.apple.calculator", finder = "com.apple.finder", wall = CGPoint(x: 330, y: screen.height * 0.82)
     func hasFrame() -> Bool { shown().contains { $0.layer == 18 } }
-    func state(_ name: String) -> String { let f = sh("lsappinfo info -only bundleid $(lsappinfo front)").filter { $0 != "\"" && $0 != "\n" }; return "\(name):枠\(hasFrame() ? 1 : 0)計\(onScreen(calc) ? 1 : 0)F\(onScreen(finder) ? 1 : 0)前=\(f.split(separator: ".").last ?? "")" }
+    func state(_ name: String) -> String { let f = sh("lsappinfo info -only bundleid $(lsappinfo front)").split(separator: "\n").first.map { $0.filter { $0 != "\"" }.trimmingCharacters(in: .whitespaces) } ?? ""; return "\(name):枠\(hasFrame() ? 1 : 0)計\(onScreen(calc) ? 1 : 0)F\(onScreen(finder) ? 1 : 0)前=\(f.split(separator: ".").last ?? "")" }
     var all: [[String]] = []
     for n in 0...1 {
         while board()["current"] as? Int != n { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
         sh("open /Applications"); pause(1.5); var way: [String] = []
         func start() { for _ in 0..<3 where hasFrame() || !onScreen(calc) { spread(); pause(1.5); if onScreen(calc) { break } }; sh("open -a Calculator"); pause(1.5); mouse(.mouseMoved, wall) }
         func now(_ name: String) { pause(1.3); way.append(state(name)); print(" ", n, state(name)); fflush(stdout) }
-        sh("open -a Calculator"); pause(2)
+        sh("open -a Calculator"); pause(2); _ = until(25) { onScreen(calc) && onScreen(finder) }; pause(1)
         start(); now("始め"); click(wall); now("クリック"); click(wall); now("もう一度")
         start(); click(wall); pause(1.5); sh("open -a Calculator"); now("出して電卓"); start()
         click(wall); pause(1.5); drag(wall, CGPoint(x: wall.x + 200, y: wall.y + 60)); now("出して囲む"); start()
@@ -408,7 +408,7 @@ sh("mv \(root)/Desktop/new-file.txt \(root)/Desktop/renamed.txt"); pause(2); che
 right(CGPoint(x: trayRect().midX, y: 15)); shot("tray-menu"); key(53)
 // 壁紙のクリックでアプリを隠し、もう一度で戻す
 let calc = "com.apple.calculator", finder = "com.apple.finder"
-sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3)
+sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3); _ = until(25) { onScreen(calc) && onScreen(finder) }
 let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
 check("（準備）アプリの窓が出ている", onScreen(calc) && onScreen(finder))
 click(empty); check("壁紙のクリックでデスクトップが出る", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); shot("wallpaper-click"); check("本物のアイコンは出ない", hidden() == "1", hidden())
@@ -508,7 +508,7 @@ if part == "1" {
         check(turn % 2 == 1 ? "広げるとデスクトップが出て、自前のアイコンも残る" : "もう一度で全部戻る", ours() == 1 && gone == (turn % 2 == 1), "隠れている=\(gone) \(order())")
     }
     spread(); pause(2); let cur = board()["current"] as? Int ?? 0; click(CGPoint(x: trayRect().maxX - 14, y: 15)); check("広げている間もページを替えられる", board()["current"] as? Int == cur + 1 && !onScreen(calc), state()); click(CGPoint(x: trayRect().minX + 14, y: 15))
-    right(empty); check("広げている間も余白の右クリック", menuIsOpen()); key(53); pause(0.4); click(empty); pause(1.5); check("広げた後、壁紙のクリックで戻る", onScreen(calc) && onScreen(finder), "\(order())")
+    right(empty); check("広げている間も余白の右クリック", menuIsOpen()); key(53); pause(1.5); print("Esc で閉じたか（Mac も同じ）", onScreen(calc)); if onScreen(calc) { spread(); pause(1.5) }; click(empty); pause(1.5); check("広げた後、壁紙のクリックで戻る", onScreen(calc) && onScreen(finder), "\(order())")
     // 全画面のアプリでは、何もしない
     sh("osascript -e 'tell application \"System Events\" to tell process \"Finder\" to set value of attribute \"AXFullScreen\" of window 1 to true'"); pause(4); shot("fullscreen"); let full = order(); print("全画面", full, shown().filter { $0.name == "WindowManager" }.map { "\($0.layer)" }); pause(3)
     check("全画面のアプリをじゃましない", order() == full && !full.isEmpty, "\(order())")

@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { edge?.open(); return false }
-    func applicationWillTerminate(_ notification: Notification) { showing?.showAll(); real.restore(); ActionLog.write("終了"); ActionLog.flush() }
+    func applicationWillTerminate(_ notification: Notification) { showing?.finish(); real.restore(); ActionLog.write("終了"); ActionLog.flush() }
 }
 
 /// メニューバーの「‹ ページ名 ›」。左右の矢印でページを替え、名前を押すとパネルと矢印を出し入れする。右クリックでメニューを出す。

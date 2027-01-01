@@ -153,6 +153,12 @@ final class ShowDesktop {
         hideAll()
     }
 
+    /// アプリを終える時は、壁紙のクリックで出してあったデスクトップも閉じる
+    func finish() {
+        showAll()
+        if isLent, Self.isSystemOut(Self.windows()) { System.showDesktop() }
+    }
+
     /// デスクトップを閉じた後に、前に使っていたアプリでそのままキー操作ができるようにする
     private func giveBack() {
         guard let app = before, !app.isTerminated else { return }
