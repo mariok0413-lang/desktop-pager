@@ -358,7 +358,7 @@ if part == "1" {
     // ⌘を押しながら1つずつ
     for (c, r) in [(2, 0), (3, 1)] { let q = at(c, r, open: false); for t: CGEventType in [.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: q, mouseButton: .left); e?.flags = .maskCommand; e?.setIntegerValueField(.mouseEventClickState, value: 1); e?.post(tap: .cghidEventTap); pause(0.1) } }
     right(at(3, 1, open: false)); check("⌘クリックで足せる", find("選択項目（2項目）から新規フォルダ") != nil); key(53)
-    sh("open -a Calculator"); pause(2); click(empty); check("選択を外すクリックでは隠れない", onScreen(calc)); right(empty); shot("blank-menu-calc"); check("電卓を使っている時も余白の右クリック", menuIsOpen() && find("新規フォルダ") != nil); key(53); pause(0.5)
+    sh("open -a Calculator"); pause(2); click(empty); check("ほかのアプリを使っていた時は、選択が残っていても1回で隠れる", until(4) { !onScreen(calc) }); click(empty); pause(1); right(empty); shot("blank-menu-calc"); check("電卓を使っている時も余白の右クリック", menuIsOpen() && find("新規フォルダ") != nil); key(53); pause(0.5)
 }
 // 指で広げる・F11 と同じ「デスクトップを表示」
 typealias Dock = @convention(c) (CFString, Int32) -> Int32
