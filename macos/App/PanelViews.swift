@@ -133,7 +133,8 @@ struct DragStrip: View {
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Contrast.shared.isOn ? AnyShapeStyle(Contrast.panel) : AnyShapeStyle(.regularMaterial))
-        .overlay(alignment: .bottom) { Band() }
+        .clipShape(.rect(bottomLeadingRadius: Contrast.radius(12), bottomTrailingRadius: Contrast.radius(12)))
+        .overlay { UnevenRoundedRectangle(bottomLeadingRadius: Contrast.radius(12), bottomTrailingRadius: Contrast.radius(12)).strokeBorder(Contrast.shared.isOn ? Contrast.edge : .primary.opacity(0.15)) }
         .offset(y: model.dragging.isEmpty ? -120 : 0)
         .animation(.timingCurve(0.22, 0.9, 0.25, 1, duration: 0.3), value: !model.dragging.isEmpty)
     }

@@ -22,7 +22,7 @@ internal static class ShellMenu
 
     /// <summary>フォルダーの何もない所のメニュー（「貼り付け」「新規作成」など）。top と bottom の間に並べる。</summary>
     public static bool ShowFolder(Window owner, string folder, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> bottom, Action<string> chosen) =>
-        Native.Item(folder) is { } item && item.BindToHandler(0, new("3981E224-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID, out var p) == 0
+        Native.Item(folder) is { } item && item.BindToHandler(0, new("3981E226-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID, out var p) == 0
         && Show(owner, p, top, bottom, 0, folder, verb => { chosen(verb); return false; });
 
     private static bool Show(Window owner, nint p, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> extra, uint flags, string? folder, Func<string, bool> handles)

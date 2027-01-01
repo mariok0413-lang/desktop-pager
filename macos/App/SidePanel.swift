@@ -17,6 +17,8 @@ final class SidePanel {
     @ObservationIgnored private var panel: NSPanel?
     @ObservationIgnored private var arrows: [NSPanel] = []
     @ObservationIgnored private var strip: NSPanel?
+    /// ドラッグを始めたのが最初のページで、まだほかのページを開いていない
+    @ObservationIgnored private var startedAtHome: Bool?
     @ObservationIgnored private var monitors: [Any] = []
     /// アイコンを押したことが「外を押した」とも数えられた時に、すぐ開き直さないための時刻
     @ObservationIgnored private var closedByClick = Date.distantPast
@@ -35,15 +37,19 @@ final class SidePanel {
 
     /// アイコンを持っている間は、パネルを開いていなくても、上の一覧と両端の矢印を出す
     private func followDrag() {
-        let isDragging = withObservationTracking { !model.dragging.isEmpty } onChange: { [weak self] in
+        let (isDragging, isShowing) = withObservationTracking { (!model.dragging.isEmpty, model.isShowing) } onChange: { [weak self] in
             Task { @MainActor in self?.followDrag() }
         }
-        guard isDragging, let screen = NSScreen.screens.first else { return tidy() }
+        guard isDragging, let screen = NSScreen.screens.first else { startedAtHome = nil; return tidy() }
+        // 最初のページでは、端に本物のアイコンが並んでいる。矢印を重ねると、そこへ落とせなくなる
+        if startedAtHome == nil { startedAtHome = !isShowing } else if isShowing { startedAtHome = false }
         if panel == nil { build() }
         placeArrows(on: screen, panelOpen: isOpen)
         let top = screen.frame.maxY - screen.visibleFrame.maxY, height = StripGeometry.height(menuBar: top, notch: screen.safeAreaInsets.top)
-        strip?.setFrame(CGRect(x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height), display: true)
-        (arrows + [strip].compactMap(\.self)).forEach { $0.orderFrontRegardless() }
+        // ページ名のある所だけを覆う。画面の幅いっぱいに出すと、一番上の段のフォルダやディスクに落とせなくなる
+        let width = min(CGFloat(model.board.pages.count) * 188 + 16, screen.frame.width)
+        strip?.setFrame(CGRect(x: screen.frame.midX - width / 2, y: screen.frame.maxY - height, width: width, height: height), display: true)
+        ((startedAtHome == true && !isOpen ? [] : arrows) + [strip].compactMap(\.self)).forEach { $0.orderFrontRegardless() }
     }
 
     private func followTheme() {

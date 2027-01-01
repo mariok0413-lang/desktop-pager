@@ -47,6 +47,7 @@ internal sealed class Edge
         };
 
         _stripBack.Child = _chips;
+        (_stripBack.CornerRadius, _stripBack.BorderThickness) = (new(0, 0, 12, 12), new(1, 0, 1, 1));
         _stripBack.Set(Border.BackgroundProperty, "PanelBrush").Set(Border.BorderBrushProperty, "BandBrush");
         _stripBack.RenderTransform = Look.Shift(0, -StripHeight - 6);
         _stripBack.Transitions = [Look.Moves(300)];
@@ -158,7 +159,8 @@ internal sealed class Edge
     {
         _view.Refresh();
         var drags = _model.Dragging is not null;
-        ShowArrows((IsOpen || drags) && _model.IsPaging);
+        // 最初のページでは、左右の端に本物のアイコンが並んでいる。矢印を重ねると、そこへ落とせなくなる
+        ShowArrows((IsOpen || drags && !(_model.IsExplorerDrag && !_model.IsShowing)) && _model.IsPaging);
         ShowStrip(drags);
         foreach (var (step, _, face) in _arrows)
         {
@@ -170,7 +172,7 @@ internal sealed class Edge
         var pages = _model.Board.Pages;
         while (_chips.Children.Count > pages.Count) _chips.Children.RemoveAt(pages.Count);
         while (_chips.Children.Count < pages.Count) _chips.Children.Add(Chip());
-        var width = Math.Min(180, ((Main?.Bounds.Width ?? 1024) / (Main?.Scaling ?? 1) - 24) / pages.Count - 8);
+        var width = ChipWidth;
         for (var n = 0; n < pages.Count; n++)
         {
             var chip = (Border)_chips.Children[n];
@@ -187,6 +189,9 @@ internal sealed class Edge
             else chip.Set(Border.BorderBrushProperty, over ? "DropBrush" : !Look.IsContrast ? "EdgeBrush" : n == _model.Board.Current ? "PickBrush" : "ThinBrush");
         }
     }
+
+    private double Whole => (Main?.Bounds.Width ?? 1024) / (Main?.Scaling ?? 1);
+    private double ChipWidth => Math.Min(180, (Whole - 24) / _model.Board.Pages.Count - 8);
 
     private static Border Chip() => new Border
     {
@@ -220,10 +225,12 @@ internal sealed class Edge
         _showsStrip = show;
         if (show)
         {
-            (_strip.Width, _strip.Height) = (screen.Bounds.Width / screen.Scaling, StripHeight);
-            _strip.Position = screen.Bounds.Position;
+            // ページ名のある所だけを覆う。画面の幅いっぱいに出すと、一番上の段のフォルダーやごみ箱に落とせなくなる
+            (_strip.Width, _strip.Height) = (Math.Min(Whole, (ChipWidth + 8) * _model.Board.Pages.Count + 16), StripHeight);
+            var at = new PixelPoint(screen.Bounds.X + (int)((Whole - _strip.Width) / 2 * screen.Scaling), screen.Bounds.Y);
+            _strip.Position = at;
             _strip.Show();
-            _strip.Position = screen.Bounds.Position;
+            _strip.Position = at;
         }
         else DispatcherTimer.RunOnce(() => { if (!_showsStrip) _strip.Hide(); }, TimeSpan.FromMilliseconds(320));
         Dispatcher.UIThread.Post(() => _stripBack.RenderTransform = Look.Shift(0, _showsStrip ? 0 : -StripHeight - 6), DispatcherPriority.Loaded);

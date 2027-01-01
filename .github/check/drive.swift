@@ -50,6 +50,7 @@ func windows() -> [[String: Any]] {
 func rect(_ w: [String: Any]) -> CGRect { CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)! }
 func hidden() -> String { sh("defaults read com.apple.WindowManager StandardHideDesktopIcons 2>/dev/null") }
 var failed = 0
+func until(_ seconds: Double, _ ok: () -> Bool) -> Bool { let t = Date.now; while Date.now.timeIntervalSince(t) < seconds { if ok() { print("  かかった時間", (Date.now.timeIntervalSince(t) * 10).rounded() / 10); return true }; pause(0.1) }; return false }
 func check(_ n: String, _ ok: Bool, _ more: String = "") { if !ok { failed += 1 }; print(ok ? "OK " : "NG ", n, more) }
 
 // 小さい画面で始まる Mac があるので、いつも同じ広さにする
@@ -110,6 +111,8 @@ func find(_ name: String) -> CGPoint? {
     }
     return look(AXUIElementCreateApplication(app.processIdentifier), 0)
 }
+/// ドラッグ中に、画面の上の真ん中に出る一覧
+func isStrip(_ w: [String: Any]) -> Bool { let r = rect(w); return r.minY < 2 && r.width > 200 && r.width < screen.width && r.height > 50 && r.height < 110 && abs(r.midX - screen.midX) < 3 }
 /// 開いている右クリックメニューの項目。画面の場所から、メニュー全体をたどる
 func inMenu(_ name: String) -> CGPoint? {
     for w in windows() where (w[kCGWindowLayer as String] as? Int ?? 0) == 101 && rect(w).width < 500 {
@@ -153,7 +156,7 @@ func carry(_ a: CGPoint, _ b: CGPoint, wait: Double, _ name: String, then c: CGP
     mouse(.mouseMoved, a); mouse(.leftMouseDown, a)
     func go(_ p: CGPoint, _ q: CGPoint) { for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)) } }
     go(a, CGPoint(x: a.x + 40, y: a.y + 40)); pause(0.5)
-    print("ドラッグ開始", name, "一覧が出ている", windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+    print("ドラッグ開始", name, "一覧が出ている", windows().contains { isStrip($0) })
     let via = CGPoint(x: b.x, y: b.y + 320); go(CGPoint(x: a.x + 40, y: a.y + 40), via); go(via, b)
     let n = Int(wait / 0.05); for i in 0..<n { mouse(.leftMouseDragged, CGPoint(x: b.x + Double(i % 2), y: b.y)); pause(0.05) }
     if wait > 0.65 { shot(name) } // 撮影に時間がかかり、短い方は「待った」ことになってしまう
@@ -270,18 +273,18 @@ let calc = "com.apple.calculator", finder = "com.apple.finder"
 sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3)
 let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
 check("（準備）アプリの窓が出ている", onScreen(calc) && onScreen(finder))
-click(empty); pause(1.5); shot("wallpaper-click"); check("壁紙のクリックでデスクトップが出る", !onScreen(calc) && !onScreen(finder)); check("本物のアイコンは出ない", hidden() == "1", hidden())
-click(empty); pause(1.5); shot("wallpaper-again"); check("もう一度のクリックで全部戻る", onScreen(calc) && onScreen(finder)); check("一番手前のアプリも戻る", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == calc, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+click(empty); check("壁紙のクリックでデスクトップが出る", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); shot("wallpaper-click"); check("本物のアイコンは出ない", hidden() == "1", hidden())
+click(empty); check("もう一度のクリックで全部戻る", until(5) { onScreen(calc) && onScreen(finder) }); pause(0.7); shot("wallpaper-again"); check("一番手前のアプリも戻る", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == calc, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
 // 録画中の「スクリーンショット」のような、画面全体を覆う透明な窓があっても動くか
 if part == "2" {
     NSApplication.shared.setActivationPolicy(.accessory)
     let cover = NSPanel(contentRect: NSRect(origin: .zero, size: screen.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     cover.level = .init(24); cover.isOpaque = false; cover.backgroundColor = .clear; cover.ignoresMouseEvents = true; cover.isReleasedWhenClosed = false; cover.orderFrontRegardless(); RunLoop.main.run(until: .now + 0.5)
     print("覆い", shown().contains { $0.layer == 24 && $0.frame.width >= screen.width && $0.frame.height >= screen.height })
-    click(empty); pause(1.5); check("透明な覆いがあっても隠れる", !onScreen(calc) && !onScreen(finder)); click(empty); pause(1.5); check("透明な覆いがあっても戻る", onScreen(calc) && onScreen(finder))
+    click(empty); check("透明な覆いがあっても隠れる", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); click(empty); check("透明な覆いがあっても戻る", until(5) { onScreen(calc) && onScreen(finder) }); pause(0.5)
     cover.orderOut(nil); RunLoop.main.run(until: .now + 0.3)
 }
-click(empty); pause(2.2); sh("open -a Calculator"); pause(1.5); check("ほかのアプリを開くと、全部戻る", onScreen(calc) && onScreen(finder)); click(empty); pause(1.5); check("その後のクリックでも隠れる", !onScreen(calc) && !onScreen(finder)); click(empty); pause(1.5)
+click(empty); pause(2.2); sh("open -a Calculator"); pause(1.5); check("ほかのアプリを開くと、全部戻る", onScreen(calc) && onScreen(finder)); click(empty); check("その後のクリックでも隠れる", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); click(empty); pause(1.5)
 drag(empty, CGPoint(x: empty.x + 200, y: empty.y + 60)); check("囲んで選ぶ動きでは隠れない", onScreen(calc))
 right(empty); pause(0.5); shot("wallpaper-menu"); print("メニューの窓", windows().map { "\($0[kCGWindowLayer as String]!) \(rect($0))" })
 check("余白の右クリックでメニューが出る", menuIsOpen() && find("新規フォルダ") != nil && find("整頓順序") != nil && find("壁紙を変更…") != nil)
@@ -342,6 +345,8 @@ func press(_ a: CGPoint, _ path: [CGPoint], _ name: String? = nil) {
 func inCell(_ c: Int, _ r: Int) -> String { named(board()["current"] as? Int ?? 0, c, r) }
 func lasso() { press(CGPoint(x: desk.maxX - 20, y: desk.minY + top + 8), [at(1, 1, open: false)], "lasso") }
 if part == "1" {
+    // まとめて囲めるように、名前の順に並べておく
+    _ = deskChoose("新規フォルダ", at: at(6, 4, open: false)); key(36); pause(1); right(at(9, 5, open: false)); if let q = find("整頓順序") { mouse(.mouseMoved, q); pause(0.3); click(q); pause(0.8); if let n = find("名前") { click(n); pause(1.5) } }
     let four = [inCell(0, 0), inCell(0, 1), inCell(1, 0), inCell(1, 1)]; print("囲む物", four)
     lasso(); right(at(1, 1, open: false)); shot("lasso-menu"); check("4つまとめて選べる", find("選択項目（4項目）から新規フォルダ") != nil && find("圧縮") != nil); key(53)
     press(at(1, 1, open: false), [at(10, 3, open: false)], "lasso-drag")
@@ -384,11 +389,11 @@ if part == "1" {
     while board()["current"] as? Int != 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)) }; pause(1.5); shot("home")
     check("最初のページで本物が出る", hidden() != "1" && !covered(), hidden())
     right(empty); pause(0.5); shot("home-menu"); check("最初のページの右クリックは Finder のメニュー", finderMenu()); key(53); pause(0.5)
-    press(CGPoint(x: empty.x, y: empty.y), [CGPoint(x: empty.x + 200, y: empty.y + 50)]); check("最初のページで囲んでも一覧は出ない", !windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+    press(CGPoint(x: empty.x, y: empty.y), [CGPoint(x: empty.x + 200, y: empty.y + 50)]); check("最初のページで囲んでも一覧は出ない", !windows().contains { isStrip($0) })
     let n = "sample file 60.txt"; if let p = realSpot(n) {
         print("本物の場所", n, p); let c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 + (2 - (c - 1) / 2) * 188, y: top - 6 + 25)
         press(p, [CGPoint(x: p.x - 60, y: p.y + 20), CGPoint(x: chip.x, y: 420), chip], "home-strip"); check("本物のアイコンを別のページへ", item(n)?.0 == 2, "\(place(n)) \(state())"); pause(0.6)
-        check("終わったら一覧を片付ける", !windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+        check("終わったら一覧を片付ける", !windows().contains { isStrip($0) })
     } else { check("本物のアイコンの場所", false) }
     for turn in 0..<2 { let t = Date.now; mouse(.mouseMoved, CGPoint(x: trayRect().maxX - 14, y: 15)); mouse(.leftMouseDown, CGPoint(x: trayRect().maxX - 14, y: 15)); var on = 0.0; while Date.now.timeIntervalSince(t) < 2 { if on == 0, covered() { on = Date.now.timeIntervalSince(t) }; pause(0.01) }; mouse(.leftMouseUp, CGPoint(x: trayRect().maxX - 14, y: 15)); print("本物が隠れるまで", on); check("2ページ目へ替えると本物が隠れる", on > 0 && board()["current"] as? Int == 1, state()); if turn == 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) } }
     let m = inCell(2, 1), c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 - (c - 1) / 2 * 188, y: top - 6 + 25)
@@ -398,7 +403,7 @@ if part == "1" {
 func files0(_ n: String) -> Bool { FileManager.default.fileExists(atPath: root + "/Desktop/" + n) }
 sh("pkill Calculator"); sh("osascript -e 'tell application \"Finder\" to close windows'")
 // アイコンの右クリックメニュー
-let now = board()["current"] as? Int ?? 0, target = named(now, 0, 0), spot = at(0, 0, open: false); sh("osascript -e 'tell application \"Finder\" to close windows'")
+let now = board()["current"] as? Int ?? 0, target = named(now, 0, 2), spot = at(0, 2, open: false); sh("osascript -e 'tell application \"Finder\" to close windows'")
 func choose(_ title: String) -> Bool { right(spot); guard let p = find(title) else { shot("missing"); key(53); return false }; click(p); pause(1.5); return true }
 func exists(_ n: String) -> Bool { FileManager.default.fileExists(atPath: "\(root)/Desktop/\(n)") }
 func files() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []) }
@@ -416,7 +421,7 @@ let renamed = files().first { $0.lowercased() == "game.txt" } ?? target
 if choose("ゴミ箱に入れる") { check("ゴミ箱", !exists(renamed) && FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.Trash/" + renamed)) } else { check("ゴミ箱の項目", false) }
 }
 // 隠している最中に終了したら、アプリも本物のアイコンも戻る
-sh("open -a Calculator"); pause(3); click(CGPoint(x: 20, y: screen.height * 0.5)); pause(1.5); let hid = !onScreen(calc); NSRunningApplication(processIdentifier: app.processIdentifier)?.terminate(); pause(3)
+sh("open -a Calculator"); pause(3); click(CGPoint(x: 20, y: screen.height * 0.5)); let hid = until(5) { !onScreen(calc) }; pause(0.3); NSRunningApplication(processIdentifier: app.processIdentifier)?.terminate(); pause(3)
 check("終了すると、隠したアプリと設定が戻る", hid && onScreen(calc) && hidden() != "1" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", "\(hid) \(hidden())")
 let app2 = Process(); app2.executableURL = app.executableURL; app2.environment = app.environment; app2.arguments = app.arguments; try! app2.run(); pause(6)
 kill(app2.processIdentifier, SIGKILL); pause(6); shot("killed"); check("急に落ちても本物に戻る", hidden() != "1", hidden())
