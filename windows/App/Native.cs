@@ -193,7 +193,22 @@ internal static class Native
 
     [DllImport("user32.dll", EntryPoint = "keybd_event")] private static extern void KeyEvent(byte key, byte scan, uint flags, nuint extra);
 
-    public static bool FocusDesktop() => SetForegroundWindow(FindWindow("Progman", null));
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint mine, uint other, bool on);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+    /// <summary>本物のデスクトップに、キーの入力先を渡す。窓を前に出すだけでは、アイコンの一覧までは届かない。</summary>
+    public static bool FocusDesktop()
+    {
+        nint top = FindWindow("Progman", null), view = FindWindowEx(top, 0, "SHELLDLL_DefView", null);
+        for (nint w = 0; view == 0 && (w = FindWindowEx(0, w, "WorkerW", null)) != 0;) if ((view = FindWindowEx(w, 0, "SHELLDLL_DefView", null)) != 0) top = w;
+        var list = FindWindowEx(view, 0, "SysListView32", null);
+        if (list == 0 || !SetForegroundWindow(top)) return false;
+        uint mine = GetCurrentThreadId(), other = GetWindowThreadProcessId(list, out _);
+        if (!AttachThreadInput(mine, other, true)) return false;
+        SetFocus(list);
+        AttachThreadInput(mine, other, false);
+        return true;
+    }
 
     /// <summary>Ctrl+Y。Ctrl がもう離されていることもあるので、両方押す。</summary>
     public static void PressY()

@@ -79,6 +79,14 @@ function Menu {
     elseif ($k -like '*PopupWindowSiteBridge') { Rest .5; $l = @($UA::FromHandle([IntPtr]$h).FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | % { $_.Current.Name }) }
     if ($l.Count) { return (@($l | ? { $_ } | select -Unique) -join '、') } } } }
   '出ない' }
+# 開いているメニューの項目を押す。子のメニューは、前に押した項目の左右に出る
+$script:near = $null
+function Choose($name) {
+  $x = [Windows.Forms.Cursor]::Position; $spots = @(30, 220, -30, -220 | % { $s = $_; 22, -22, 4 | % { , @(($x.X + $s), ($x.Y + $_)) } })
+  foreach ($p in $spots) { if ([M]::At($p[0], $p[1]) -notlike '*PopupWindowSiteBridge') { continue }
+    $e = $UA::FromHandle([IntPtr][M]::Window($p[0], $p[1])).FindFirst($UT::Descendants, (New-Object $UC ($UA::NameProperty), $name)); if ($e) { $r = $e.Current.BoundingRectangle; Click @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) .2; return } }
+  "    メニューに $name がない" | Out-Host }
+function Bin { foreach ($n in '::{645FF040-5081-101B-9F08-00AA002F954E}', 'Recycle Bin') { $p = Spot $n; if ($p) { return , $p } }; $null }
 function Right($p) { [M]::Right($p[0], $p[1]) }
 function Reset {
   Key 27; Key 27; CloseFolders; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -93,9 +101,9 @@ $tests = [ordered]@{
   '余白の右クリック' = { Right $blank; $m = Menu; Shot 'blank-menu'; Key 27; $m }
   'ファイルの右クリック' = { Right (Spot 'apple.txt'); $m = Menu; Shot 'file-menu'; Key 27; $m }
   'フォルダーの右クリック' = { Right (Spot 'folder1'); $m = Menu; Key 27; $m }
-  '囲んで選択' = { $a = Spot 'apple.txt'; $b = Spot 'bear.txt'; $x = [Math]::Max($a[0], $b[0]) + $(if ($Mode -eq 'page') { 60 } else { 75 }); $y = [Math]::Max($a[1], $b[1]) + 60; Drag @($x, $y) @(([Math]::Min($a[0], $b[0]) - 10), ([Math]::Min($a[1], $b[1]) - 5)); Shot 'band'; $c = Copied; Yes ($c -contains 'apple.txt' -and $c -contains 'bear.txt') }
+  '囲んで選択' = { $a = Spot 'bear.txt'; $b = Spot 'cat.txt'; $x = $a[0] + $(if ($Mode -eq 'page') { 52 } else { 60 }); Drag @($x, ($b[1] + 50)) @(($a[0] - 20), ($a[1] - 10)); Shot 'band'; $c = Copied; Yes ("$c" -eq 'bear.txt cat.txt') }
   'Ctrlクリックで追加' = { Click (Spot 'apple.txt'); [M]::Hold(0x11, $true); Click (Spot 'dog.txt'); [M]::Hold(0x11, $false); $c = Copied; Yes ($c.Count -eq 2) }
-  'Ctrl+Aですべて選択' = { Click (Spot 'apple.txt'); Key 0x41 $Ctrl; $c = Copied; Yes ($c.Count -ge $names.Count) }
+  'Ctrl+Aですべて選択' = { Click (Spot 'apple.txt'); Key 0x41 $Ctrl; $q = Bin; [M]::Hold(0x11, $true); Click $q; [M]::Hold(0x11, $false); Shot 'all'; $c = Copied; Yes ($c.Count -ge $names.Count) }
   '矢印キーで移動' = { Click (Spot 'bear.txt'); Key 0x28; $a = Copied; Key 0x26; $b = Copied; Yes ($a.Count -eq 1 -and "$a" -ne 'bear.txt' -and "$b" -eq 'bear.txt') }
   '文字を打って選択' = { Click (Spot 'apple.txt'); Key 0x5A; $c = Copied; Yes ("$c" -eq 'zebra.txt') }
   'F2で名前の変更' = { Click (Spot 'apple.txt'); Key 0x71; Rest .8; Shot 'rename'; [Windows.Forms.SendKeys]::SendWait('xx{ENTER}'); Rest 1.2; Yes ((There 'xx.txt') -and !(There 'apple.txt')) }
@@ -111,7 +119,7 @@ $tests = [ordered]@{
   'フォルダーの中へドラッグ' = { Drag (Spot 'apple.txt') (Spot 'folder1'); Yes ((There 'folder1\apple.txt') -and !(There 'apple.txt')) }
   'Ctrlを押しながらフォルダーへ（コピー）' = { $a = Spot 'apple.txt'; $b = Spot 'folder1'; [M]::Move($a[0], $a[1]); [M]::Down(); [M]::Glide($a[0], $a[1], $b[0], $b[1], 20); [M]::Hold(0x11, $true); Rest .3; [M]::Move($b[0] + 1, $b[1]); Rest .2; [M]::Up(); Rest .3; [M]::Hold(0x11, $false); Rest 1.3; Yes ((There 'folder1\apple.txt') -and (There 'apple.txt')) }
   'まとめてフォルダーへ' = { Click (Spot 'apple.txt'); [M]::Hold(0x11, $true); Click (Spot 'bear.txt'); [M]::Hold(0x11, $false); Drag (Spot 'bear.txt') (Spot 'folder1'); Yes ((There 'folder1\apple.txt') -and (There 'folder1\bear.txt')) }
-  'ごみ箱へドラッグ' = { $b = if ($Mode -eq 'page') { Spot '::{645FF040-5081-101B-9F08-00AA002F954E}' } else { Spot 'Recycle Bin' }; if (!$b) { 'ごみ箱が見つからない' } else { Drag (Spot 'apple.txt') $b; Yes (!(There 'apple.txt')) } }
+  'ごみ箱へドラッグ' = { $b = Bin; if (!$b) { 'ごみ箱が見つからない' } else { Drag (Spot 'apple.txt') $b; Yes (!(There 'apple.txt')) } }
   'アイコンを動かす' = { Drag (Spot 'dog.txt') @(580, 300); $p = Spot 'dog.txt'; Yes ([Math]::Abs($p[0] - 580) -lt 110 -and [Math]::Abs($p[1] - 300) -lt 110) }
   'ウィンドウへドラッグ' = { Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 150; $w.Width = 560; $w.Height = 480; Rest .8; Shot 'window'; Drag (Spot 'apple.txt') @(880, 520) .8; Yes ((There "$Box\apple.txt") -and !(There 'apple.txt')) }
   'ウィンドウからドラッグ' = { Set-Content "$Box\inside.txt" x; Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 120; $w.Width = 560; $w.Height = 400; Rest .8; $e = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem))) | ? { $_.Current.Name -like 'inside*' } | select -First 1; if (!$e) { 'ファイルが見つからない' } else { $r = $e.Current.BoundingRectangle; Drag @([int]($r.X + 40), [int]($r.Y + $r.Height / 2)) @(500, 640) .8; Yes (There 'inside.txt') } }
@@ -121,10 +129,10 @@ $tests = [ordered]@{
     $a = & $z; [M]::Hold(0x11, $true); foreach ($i in 1..3) { [M]::Wheel(120); Rest .2 }; [M]::Hold(0x11, $false); Rest 2; Shot 'wheel'; $b = & $z; [M]::Hold(0x11, $true); foreach ($i in 1..3) { [M]::Wheel(-120); Rest .2 }; [M]::Hold(0x11, $false); Rest 1.5; "    大きさ $a → $b → $(& $z)" | Out-Host; Yes ($a -and $b -and [Math]::Abs($a - $b) -gt 10) }
   '右クリックの「並べ替え」' = {
     $to = if ($Mode -eq 'page') { @(624, 269) } else { @(620, 300) }; Drag (Spot 'apple.txt') $to; Rest 1; $a = Spot 'apple.txt'; $r0 = [Real]::Places() -join ','
-    Right $blank; Rest 2; Key 0x4F; Rest 1; Shot 'sort-menu'; Key 0x4E; Rest 3; Shot 'sorted'; $b = Spot 'apple.txt'; $c = Spot 'bear.txt'; $r1 = [Real]::Places() -join ','
+    Right $blank; Rest 2; Choose 'Sort by'; Rest 1.2; Shot 'sort-menu'; Choose 'Name'; Rest 3; Shot 'sorted'; $b = Spot 'apple.txt'; $c = Spot 'bear.txt'; $r1 = [Real]::Places() -join ','
     Key 27; $ok = $a -and $b -and [Math]::Abs($a[0] - $b[0]) + [Math]::Abs($a[1] - $b[1]) -gt 30 -and ($b[0] -lt $c[0] -or $b[1] -lt $c[1]); if ($Mode -eq 'page') { "最初のページの並びはそのまま：$($r0 -eq $r1)" | Out-Host }; Yes $ok }
   'F5で最新の情報' = { Click $blank; Set-Content "$Desk\later.txt" x; Key 0x74; Rest 1.5; Yes ($null -ne (Spot 'later.txt')) }
-  'アプリの上へドラッグして開く' = { $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$Desk\Note.lnk"); $s.TargetPath = "$env:windir\System32\notepad.exe"; $s.Save(); Rest 2.5; $p = if ($Mode -eq 'page') { Spot 'Note.lnk' } else { Spot 'Note' }; Drag (Spot 'apple.txt') $p; Rest 2.5; $t = @(Get-Process notepad* -ErrorAction SilentlyContinue | % MainWindowTitle) -join '/'; Yes ($t -match 'apple' -and (There 'apple.txt')) }
+  'アプリの上へドラッグして開く' = { $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$Desk\Note.lnk"); $s.TargetPath = "$env:windir\System32\notepad.exe"; $s.Save(); Rest 2.5; $p = Spot 'Note.lnk'; Drag (Spot 'apple.txt') $p; Rest 2.5; $t = @(Get-Process notepad* -ErrorAction SilentlyContinue | % MainWindowTitle) -join '/'; Yes ($t -match 'apple' -and (There 'apple.txt')) }
   'Win+Mですべて最小化' = { Start-Process notepad; Rest 2.5; $w0 = [M]::Front(); Key 0x4D 0x5B; Rest 1.5; Yes ([M]::Front() -ne $w0) }
   'Win+Dでデスクトップを表示' = { $p = Start-Process notepad -PassThru; Rest 2.5; $w0 = [M]::Front(); [M]::WinD(); Rest 2; $w1 = [M]::Front(); [M]::WinD(); Rest 2; $w2 = [M]::Front(); Yes ($w0 -ne $w1 -and $w0 -eq $w2) }
   'デスクトップでAlt+F4' = { Click $blank; Key 0x73 $Alt; Rest 2; Shot 'alt-f4'; $t = ($UA::RootElement.FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition) | % { $_.Current.Name }) -join '/'; Key 27; Rest .5; Yes ($t -match 'Shut Down') }

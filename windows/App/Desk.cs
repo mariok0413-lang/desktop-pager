@@ -240,7 +240,7 @@ internal sealed partial class Desk
     private List<Rect> Solid()
     {
         var rects = new List<Rect>();
-        if (_shown is { } id && _pages.TryGetValue(id, out var view)) rects.AddRange(view.Frames.Select(f => f.Deflate(3)));
+        if (_shown is { } id && _pages.TryGetValue(id, out var view)) rects.AddRange(view.Frames.Select(f => f.Deflate(new Thickness(Gap(f.Width), 3))));
         if (_bar.IsVisible) rects.Add(new Rect(Canvas.GetLeft(_bar), Canvas.GetTop(_bar), _bar.Bounds.Width, _bar.Bounds.Height).Inflate(1));
         return rects;
     }
@@ -418,11 +418,14 @@ internal sealed partial class Desk
         if (_model.IsExplorerDrag) _model.SetDragging(null);
     }
 
+    /// <summary>アイコンの左右に空けるすき間。ここから囲み始められる。</summary>
+    private static double Gap(double cell) => cell * 0.105;
+
     /// <summary>1ページ分のアイコン。</summary>
     private sealed class PageView(Desk desk) : Canvas
     {
         private readonly Dictionary<string, IconView> _icons = [];
-        public string? Under(Point p) => _icons.Where(i => new Rect(GetLeft(i.Value) + 14, GetTop(i.Value) + 6, Math.Max(i.Value.Width - 22, 1), Math.Max(i.Value.Height - 6, 1)).Contains(p)).Select(i => i.Key).FirstOrDefault();
+        public string? Under(Point p) => _icons.Where(i => new Rect(GetLeft(i.Value) + i.Value.Margin.Left, GetTop(i.Value) + 6, Math.Max(i.Value.Width, 1), Math.Max(i.Value.Height - 6, 1)).Contains(p)).Select(i => i.Key).FirstOrDefault();
         public void Aim(string? name) { foreach (var (n, icon) in _icons) icon.IsTarget = n == name; }
         public List<Rect> Frames { get; } = [];
 
@@ -448,7 +451,7 @@ internal sealed partial class Desk
         }
 
         public void Select(IReadOnlySet<string> names) { foreach (var (n, icon) in _icons) icon.IsSelected = names.Contains(n); }
-        public IEnumerable<string> Inside(Rect box) => _icons.Where(i => new Rect(GetLeft(i.Value) + 14, GetTop(i.Value) + 6, Math.Max(i.Value.Width - 22, 1), Math.Max(i.Value.Height - 6, 1)).Intersects(box)).Select(i => i.Key).ToList();
+        public IEnumerable<string> Inside(Rect box) => _icons.Where(i => new Rect(GetLeft(i.Value) + i.Value.Margin.Left, GetTop(i.Value) + 6, Math.Max(i.Value.Width, 1), Math.Max(i.Value.Height - 6, 1)).Intersects(box)).Select(i => i.Key).ToList();
     }
 
     private sealed class IconView : Border
@@ -473,6 +476,9 @@ internal sealed partial class Desk
             CornerRadius = new(6);
             _words.Children.AddRange(_labels);
             Padding = new(2, 0);
+            // 名前が途中で切れている時だけ、全部を見せる。いつも出すと、隣のアイコンを押すじゃまになる
+            ToolTip.SetPlacement(this, PlacementMode.Bottom);
+            AddHandler(ToolTip.ToolTipOpeningEvent, (_, e) => e.Cancel = !_labels[^1].TextLayout.TextLines.Any(l => l.HasCollapsed));
             Background = Brushes.Transparent;
             Child = new StackPanel { Children = { _picture, _words } };
             PointerEntered += (_, _) => { _isHovered = true; Paint(); };
@@ -524,11 +530,11 @@ internal sealed partial class Desk
 
         public void Fill(string label, IImage? picture, Size size, double scale)
         {
-            (Width, Height) = (size.Width - 6, size.Height - 6);
-            Margin = new(3);
+            (Width, Height) = (size.Width - Gap(size.Width) * 2, size.Height - 6);
+            Margin = new(Gap(size.Width), 3);
             _picture.Source = picture;
             (_picture.Width, _picture.Height, _picture.Margin) = (56 * scale, 56 * scale, new(0, 8 * scale, 0, 5 * scale));
-            if (_labels[0].Text != label) { foreach (var l in _labels) l.Text = label; ToolTip.SetTip(this, label); ToolTip.SetPlacement(this, PlacementMode.Bottom); AutomationProperties.SetName(this, label); }
+            if (_labels[0].Text != label) { foreach (var l in _labels) l.Text = label; ToolTip.SetTip(this, label); AutomationProperties.SetName(this, label); }
             foreach (var l in _labels) l.FontSize = Math.Max(12.5 * scale, 9);
         }
     }
