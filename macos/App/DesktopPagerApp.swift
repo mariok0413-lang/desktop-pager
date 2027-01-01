@@ -32,8 +32,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             edge.updater.checkIfDue()
             edge.reviews.refresh()
         }
-        DeskPaper.shared.isOut = { ShowDesktop.isSystemOut() }
-        DeskPaper.shared.desk = { [weak self] in self?.desktop?.desk.window }
         followIcons()
         showing = ShowDesktop(isShowing: { [weak self] in self?.model?.isShowing == true }, isActive: { [weak self] in self?.model?.isShowing == true && self?.real.clickShowsDesktop == true })
         showing?.onMenu = { [weak self] in self?.desktop?.openMenu(at: $0) }

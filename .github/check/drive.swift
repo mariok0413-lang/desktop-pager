@@ -191,12 +191,14 @@ if CommandLine.arguments.last == "4" {
         for n in 0..<6 { let p = Process(); p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", "sleep \(0.25 + Double(n % 3) * 0.12); screencapture -x \(out)/burst-\(n).png"]; try! p.run(); click(wall); p.waitUntilExit(); pause(1.2); seen.append(unlike(a, NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: "\(out)/burst-\(n).png")))!)) }
         check("途中でも元のアイコンが見えない", seen.allSatisfy { $0 < 0.02 }, "\(seen)")
     }
-    // 閉じる時の黒い覆いが見えないよう、下敷きが覆いより手前にあるか
+    // 下敷きが、いつも本物のアイコンと覆いより手前、自前のアイコンより後ろにあるか
     do {
-        func lifted() -> Bool { let all = shown(); guard let c = all.firstIndex(where: { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }) else { return true }; return all[..<c].filter { $0.name == "DesktopPager" && $0.layer < 0 && $0.frame.width >= screen.width }.count == 2 }
-        check("普段は、下敷きが覆いの後ろ", !lifted(), "\(shown().filter { $0.layer < 0 }.map { "\($0.name)\($0.layer)" })")
-        click(wall); pause(1.5); click(wall); pause(0.25); let soon = lifted(); pause(2.5); check("閉じる時は、下敷きが覆いの手前", soon); check("閉じ終わると後ろへ戻る", !lifted())
-        mouse(.mouseMoved, wall); pause(0.3); let now = picture("after-close"); print("閉じた後の違い", unlike(picture("after-close-2"), now))
+        let icon = Int(CGWindowLevelForKey(.desktopIconWindow))
+        func isAbove() -> Bool { let all = shown(), mine = all.indices.filter { all[$0].name == "DesktopPager" && all[$0].layer < 0 && all[$0].frame.width >= screen.width }; return mine.count == 2 && all.indices.filter { all[$0].layer <= icon && all[$0].name != "DesktopPager" }.allSatisfy { $0 > mine[1] } }
+        var ok: [Bool] = [isAbove()]
+        for n in 0..<8 { if n % 2 == 0 { spread() } else { click(wall) }; for _ in 0..<6 { ok.append(isAbove()); pause(0.15) }; if n == 3 { go(0); go(1) } }
+        if hasFrame() { spread() }; pause(1.5)
+        check("下敷きがいつも本物より手前", !ok.contains(false), "\(ok.filter { !$0 }.count)/\(ok.count) \(shown().filter { $0.layer < 0 }.map { "\($0.name)\($0.layer)" })")
     }
     // アプリの窓がある時
     let calc = "com.apple.calculator"; sh("open -a Calculator"); pause(3)

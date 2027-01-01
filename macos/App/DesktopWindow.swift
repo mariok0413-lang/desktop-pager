@@ -17,7 +17,7 @@ final class DesktopWindow {
         self.edge = edge
         desk = DeskView(model: model) { edge.toggle() }
         window = KeyWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
-        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) + 2) // 下敷き（DeskPaper）の1段上
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         window.isOpaque = false
         window.backgroundColor = .clear

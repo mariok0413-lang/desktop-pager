@@ -4,8 +4,9 @@ import Observation
 import PhotosUI
 import UniformTypeIdentifiers
 
-/// 壁紙と同じ絵の下敷き。本物のアイコンと同じ高さに置くと、普段は Mac がその上に覆いをかけるので見えない。
-/// 「デスクトップを表示」で Mac が覆いを外した時だけ出て、後ろの本物のアイコンを隠す。Mac の動きは何も止めない。
+/// 壁紙の絵の下敷き。本物のアイコンと Mac の覆いより1段上、自前のアイコンより1段下にいつも敷く。
+/// 同じ段に置くと、「デスクトップを表示」のたびに Mac が本物のアイコンを手前へ並べ直して追い越すので、段を分ける。
+/// 後ろで本物のアイコンや覆いがどう動いても見えず、Mac の動きは何も止めない。
 @MainActor @Observable
 final class DeskPaper {
     static let shared = DeskPaper()
@@ -17,20 +18,12 @@ final class DeskPaper {
     @ObservationIgnored private(set) var isLaid = false
     /// 敷いてあるか、これから敷くところか
     var isReady: Bool { isLaid || wants && source != .none }
-    /// Mac の「デスクトップを表示」の最中か
-    @ObservationIgnored var isOut: () -> Bool = { false }
-    /// 自前のアイコンの画面
-    @ObservationIgnored var desk: () -> NSWindow? = { nil }
-    @ObservationIgnored private var watch: Timer?
-    @ObservationIgnored private var isLifted = false
-    @ObservationIgnored private var closedAt: Date?
     @ObservationIgnored private var windows: [NSWindow] = []
     @ObservationIgnored private var wants = false
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var laid: [Plan] = []
     @ObservationIgnored private var kept: (plans: [Plan], images: [CGImage])?
     @ObservationIgnored private var picker: NSWindow?
-    @ObservationIgnored private var shades: [any NSObjectProtocol] = []
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     private struct Plan: Equatable { var frame: CGRect, scale: CGFloat, file: URL, date: Date?, isPicked: Bool, gravity: CALayerContentsGravity, fill: CGColor? }
@@ -80,20 +73,17 @@ final class DeskPaper {
         (isLaid, laid) = (false, [])
         windows.forEach { $0.orderOut(nil) }
         windows = []
-        settle()
     }
 
     private func lay(_ sheets: [(Plan, CGImage)]) {
         let old = windows
-        shades.forEach(NotificationCenter.default.removeObserver)
-        shades = []
         windows = sheets.map { plan, image in
             let window = NSWindow(contentRect: plan.frame, styleMask: .borderless, backing: .buffered, defer: false), view = NSView(frame: CGRect(origin: .zero, size: plan.frame.size))
             window.isReleasedWhenClosed = false
             window.hasShadow = false
             window.ignoresMouseEvents = true
             window.animationBehavior = .none
-            window.level = Self.low
+            window.level = Self.level
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
             view.wantsLayer = true
             view.setAccessibilityElement(false)
@@ -106,57 +96,14 @@ final class DeskPaper {
             window.contentView = view
             window.setFrame(plan.frame, display: true)
             window.orderFrontRegardless()
-            // 覆いが外れると見えるようになるので、「デスクトップを表示」が始まったことと終わったことが分かる
-            shades.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self, weak window] _ in
-                MainActor.assumeIsolated {
-                    guard let window else { return }
-                    let isVisible = window.occlusionState.contains(.visible)
-                    ActionLog.write("デスクトップを表示：下敷きが\(isVisible ? "出た" : "隠れた")")
-                    if isVisible { self?.follow() }
-                }
-            })
             return window
         }
         old.forEach { $0.orderOut(nil) }
         isLaid = true
-        if isLifted { lift() }
     }
 
-    /// 閉じる時、Mac は壁紙を読み込むまで黒い覆いを出すことがある。
-    /// デスクトップが出ている間に下敷きを覆いより手前へ移し、閉じ終わって覆いに壁紙が出てから元へ戻す
-    private func follow() {
-        guard watch == nil else { return }
-        closedAt = .now
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.check() } }
-        RunLoop.main.add(timer, forMode: .common)
-        watch = timer
-    }
-
-    private func check() {
-        if isOut() {
-            closedAt = nil
-            if !isLifted { lift() }
-        } else if closedAt == nil {
-            closedAt = .now
-        } else if let closedAt, Date.now.timeIntervalSince(closedAt) > 1 {
-            let wasLifted = isLifted
-            settle()
-            if wasLifted { windows.forEach { $0.level = Self.low; $0.orderFrontRegardless() } }
-        }
-    }
-
-    private func lift() {
-        guard let desk = desk() else { return }
-        isLifted = true
-        windows.forEach { $0.level = desk.level; $0.order(.below, relativeTo: desk.windowNumber) }
-    }
-
-    private func settle() {
-        watch?.invalidate()
-        (watch, isLifted, closedAt) = (nil, false, nil)
-    }
-
-    private static let low = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)))
+    /// 本物のアイコンの1段上。自前のアイコンの画面は、さらに1段上（DesktopWindow）
+    static let level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
 
     // MARK: 絵を決める
 
