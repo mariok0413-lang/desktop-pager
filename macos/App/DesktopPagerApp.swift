@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         followIcons()
         showing = ShowDesktop(isShowing: { [weak self] in self?.model?.isShowing == true }, isActive: { [weak self] in self?.model?.isShowing == true && self?.real.clickShowsDesktop == true })
         showing?.onMenu = { [weak self] in self?.desktop?.openMenu(at: $0) }
+        desktop?.desk.onPress = { [weak self] in self?.showing?.press() }
         desktop?.desk.onClick = { [weak self] in self?.showing?.click() }
         finderDrag = FinderDrag(model: model)
         showing?.onReveal = { [weak self] in self?.desktop?.yields = $0 }
@@ -41,11 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.registerServicesMenuSendTypes([.fileURL, .init("NSFilenamesPboardType")], returnTypes: [])
         #if DEBUG
         // 確認用。クリックの代わりに、外から同じ動きを起こす
-        DistributedNotificationCenter.default().addObserver(forName: .init("DesktopPager.toggle"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showing?.toggle() } }
+        DistributedNotificationCenter.default().addObserver(forName: .init("DesktopPager.toggle"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showing?.press(); self?.showing?.toggle() } }
         #endif
         // Mac の設定で本物を表示に戻されると二重に見えるので、時々見直す
         let check = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.model?.isShowing == true { self?.real.hide() } }
+            MainActor.assumeIsolated { if self?.model?.isShowing == true { self?.real.hide(); DeskPaper.shared.refresh() } }
         }
         check.tolerance = 2
         RunLoop.main.add(check, forMode: .common)
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shows = withObservationTracking { model?.isShowing ?? false } onChange: { [weak self] in
             Task { @MainActor in self?.followIcons() }
         }
+        DeskPaper.shared.show(shows)
         if shows { real.hide() } else { showing?.handBack(isPaging: model?.isPaging == true); real.restore() }
     }
 

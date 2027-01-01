@@ -123,6 +123,8 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     var selected: Set<String> = [] { didSet { pageViews.values.forEach { $0.select(selected) } } }
     /// 何もない所をクリックした
     var onClick: () -> Void = {}
+    /// 余白を押した
+    var onPress: () -> Void = {}
     private var press: (at: CGPoint, kept: Set<String>, moved: Bool)?
     private let box = NSView()
     /// 自分が前に出た時刻
@@ -381,6 +383,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         #if DEBUG
         NSLog("%@", "余白を押した 選択=\(selected.count) 前に出ている=\(NSApp.isActive) 前に出てから=\(Date.now.timeIntervalSince(activeSince)) 出来事から=\(ProcessInfo.processInfo.systemUptime - event.timestamp) 回数=\(event.clickCount) キー=\(event.modifierFlags.rawValue)")
         #endif
+        onPress()
         takeKeys()
         let adds = !event.modifierFlags.isDisjoint(with: [.command, .shift])
         press = (convert(event.locationInWindow, from: nil), adds ? selected : [], !selected.isEmpty && !isFresh || adds)

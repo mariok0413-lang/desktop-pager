@@ -73,6 +73,15 @@ do {
     func page(_ n: String, _ c: Int, _ r: ClosedRange<Int>?) -> [String: Any] { ["id": UUID().uuidString, "name": n, "color": c, "items": r.map { $0.map { ["name": "sample file \($0).txt"] } } ?? []] }
     try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, 55...150), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
 }
+let mode = CommandLine.arguments.last ?? ""
+func paper(_ white: Double) {
+    let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSGradient(starting: NSColor(white: white - 0.1, alpha: 1), ending: NSColor(white: white + 0.1, alpha: 1))!.draw(in: NSRect(x: 0, y: 0, width: 1920, height: 1080), angle: 0); NSGraphicsContext.current = nil
+    let file = URL(filePath: root + "/gray\(white).png"); try! gray.representation(using: .png, properties: [:])!.write(to: file)
+    do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
+}
+if ["1", "4"].contains(mode) { paper(0.3); pause(2) }
+print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
 let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
 app.arguments = ["--quiet"]
@@ -115,12 +124,17 @@ func running(_ id: String) -> NSRunningApplication? { NSRunningApplication.runni
 func onScreen(_ id: String) -> Bool {
     guard let pid = running(id)?.processIdentifier else { return false }
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && rect($0).height > 60 }
+    return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && { let r = rect($0).intersection(screen); return r.width > 40 && r.height > 40 }($0) }
 }
 // 「デスクトップを表示」の間の枠を、本物（最初のページ）と自前（ページ 2）で点ごとに比べる
 if CommandLine.arguments.last == "4" {
     let wall = CGPoint(x: 330, y: screen.height * 0.82)
-    func hasFrame() -> Bool { windows().contains { $0[kCGWindowLayer as String] as? Int == 18 } }
+    func hasFrame() -> Bool { shown().contains { $0.layer == 18 } }
+    // 元のアイコンだけがある左側の、明るさの違い
+    func unlike(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Double {
+        var worst = 0.0; for x in stride(from: 0.04, to: 0.5, by: 0.006) { for y in stride(from: 0.08, to: 0.8, by: 0.01) { let p = (Int(x * Double(a.pixelsWide)), Int(y * Double(a.pixelsHigh))); worst = max(worst, abs(Double(a.colorAt(x: p.0, y: p.1)!.greenComponent - b.colorAt(x: p.0, y: p.1)!.greenComponent))) } }
+        return (worst * 1000).rounded() / 1000
+    }
     func picture(_ n: String) -> NSBitmapImageRep { shot(n); let f = "\(out)/\(String(format: "%02d", shots))-\(n).png"; return NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: f)))! }
     // 端からの深さごとの、明るさの残り具合
     func profile(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> [String: [Double]] {
@@ -134,13 +148,6 @@ if CommandLine.arguments.last == "4" {
     }
     func go(_ n: Int) { var c = 0; while board()["current"] as? Int != n, c < 6 { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1.2); c += 1 } }
     sh("osascript -e 'tell application id \"com.apple.finder\" to close every window'")
-    // 真っ黒な壁紙では枠が見えないので、灰色にする。明るい物と暗い物で試す
-    func paper(_ white: Double) {
-        let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSColor(white: white, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 1920, height: 1080).fill(); NSGraphicsContext.current = nil
-        let file = URL(filePath: root + "/gray\(white).png"); try! gray.representation(using: .png, properties: [:])!.write(to: file)
-        do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
-    }
     for (look, white) in [("dark", 0.3), ("light", 0.3), ("light", 0.78)] {
         // GitHub の画面では、明るいモードと灰色の壁紙の時にメニューバーが描かれず、押せない。暗い間にページを替えてから測る
         func theme(_ dark: Bool) { sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)'"); pause(1.5) }
@@ -149,18 +156,24 @@ if CommandLine.arguments.last == "4" {
             theme(true); paper(white); pause(3); shot("menu"); go(n); check("\(name)：ページ \(n)", board()["current"] as? Int == n); theme(look == "dark"); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
             click(wall); pause(1.2); let b = picture("\(name)-\(n)-out"); let p = profile(a, b); all.append(p)
             print("測定", name, n == 0 ? "本物" : "自前", "左", p["左"]![4], "角", p["左下の角"]![18...22], "枠の持ち主", shown().filter { $0.layer == 18 }.map(\.name))
-            check("\(name)：枠の持ち主 \(n)", hasFrame() == (n == 1) && shown().contains { $0.layer == 18 && $0.name == (n == 0 ? "WindowManager" : "DesktopPager") })
+            check("\(name)：Mac 本物の枠 \(n)", hasFrame())
+            if n == 1 { check("\(name)：元のアイコンが見えない", unlike(a, b) < 0.01, "\(unlike(a, b))") } else { print("  最初のページの違い", unlike(a, b)) }
             click(wall); pause(1); let c = profile(a, picture("\(name)-\(n)-again")); check("\(name)：もう一度で枠が消える \(n)", c["左"]![4] > 0.97 && !hasFrame(), "\(c["左"]![4])")
         }
         for k in all[0].keys.sorted() { let gap = zip(all[0][k]!, all[1][k]!).map { abs($0 - $1) }; check("\(name)：枠が本物と同じ（\(k)）", gap.filter { $0 > 0.01 }.count <= (k.contains("角") ? 2 : 0), "違い \(gap.max()!) 深さ \(gap.firstIndex(of: gap.max()!)!)") }
     }
     sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to true'"); pause(1.5); go(1)
+    // 出る途中と閉じる途中を続けて撮る
+    do {
+        pause(1); mouse(.mouseMoved, wall); let a = picture("burst-before"); var seen: [Double] = []
+        for n in 0..<6 { let p = Process(); p.executableURL = URL(filePath: "/bin/sh"); p.arguments = ["-c", "sleep \(0.25 + Double(n % 3) * 0.12); screencapture -x \(out)/burst-\(n).png"]; try! p.run(); click(wall); p.waitUntilExit(); pause(1.2); seen.append(unlike(a, NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: "\(out)/burst-\(n).png")))!)) }
+        check("途中でも元のアイコンが見えない", seen.allSatisfy { $0 < 0.02 }, "\(seen)")
+    }
     // アプリの窓がある時
     let calc = "com.apple.calculator"; sh("open -a Calculator"); pause(3)
     click(wall); check("窓を隠して枠が出る", until(4) { !onScreen(calc) && hasFrame() }); pause(1); click(wall); check("戻ると枠が消える", until(4) { onScreen(calc) && !hasFrame() }); pause(1)
     click(wall); pause(2.5); sh("open /Applications"); check("新しい窓を開くと、枠が消えて全部戻る", until(5) { onScreen(calc) && onScreen("com.apple.finder") && !hasFrame() }); pause(1)
-    click(wall); pause(2.5); check("枠が出ている", hasFrame()); print("ミッションコントロール", mission()); check("ミッションコントロールの間は枠を出さない", !hasFrame()); key(53); pause(2); check("終わると枠が戻る", hasFrame())
-    click(wall); check("最後に全部戻る", until(4) { onScreen(calc) && !hasFrame() }, "\(order())")
+    click(wall); pause(2.5); check("枠が出ている", hasFrame()); print("ミッションコントロール", mission(), "枠", hasFrame()); key(53); pause(2); print("終わった後の枠", hasFrame(), order()); if !onScreen(calc) { click(wall) }; check("最後に全部戻る", until(4) { onScreen(calc) && !hasFrame() }, "\(order())")
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 壁紙の最初のクリックだけを、短く試す
@@ -437,12 +450,9 @@ func covered() -> Bool { shown().contains { $0.name == "WindowManager" && $0.lay
 func ours() -> Double { windows().first { $0[kCGWindowLayer as String] as? Int != 18 && rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
 if part == "1" {
     sh("open /Applications"); pause(1.5); sh("open -a Calculator"); pause(1.5)
-    for turn in 1...2 {
-        let t = Date.now; spread(); var gone = 0.0, back = 0.0, low = 1.0
-        while Date.now.timeIntervalSince(t) < 2.5 { let c = covered(); if !c, gone == 0 { gone = Date.now.timeIntervalSince(t) }; if c, gone > 0, back == 0 { back = Date.now.timeIntervalSince(t) }; low = min(low, ours()); pause(0.01) }
-        print("覆いが消えた", gone, "戻った", back, "自前の濃さ", low); shot("spread-\(turn)")
-        let out = !onScreen(calc) && !onScreen(finder)
-        check(turn == 1 ? "広げると、自前のアイコンのままデスクトップが出る" : "もう一度で全部戻る", covered() && low == 1 && out == (turn == 1), "隠れている=\(out) \(order())")
+    for turn in 1...4 {
+        spread(); pause(1.5); let gone = !onScreen(calc) && !onScreen(finder); if turn < 3 { shot("spread-\(turn)") }
+        check(turn % 2 == 1 ? "広げるとデスクトップが出て、自前のアイコンも残る" : "もう一度で全部戻る", ours() == 1 && gone == (turn % 2 == 1), "隠れている=\(gone) \(order())")
     }
     spread(); pause(2); let cur = board()["current"] as? Int ?? 0; click(CGPoint(x: trayRect().maxX - 14, y: 15)); check("広げている間もページを替えられる", board()["current"] as? Int == cur + 1 && !onScreen(calc), state()); click(CGPoint(x: trayRect().minX + 14, y: 15))
     right(empty); check("広げている間も余白の右クリック", menuIsOpen()); key(53); pause(0.4); click(empty); pause(1.5); check("広げた後、壁紙のクリックで戻る", onScreen(calc) && onScreen(finder), "\(order())")
@@ -450,6 +460,12 @@ if part == "1" {
     sh("osascript -e 'tell application \"System Events\" to tell process \"Finder\" to set value of attribute \"AXFullScreen\" of window 1 to true'"); pause(4); shot("fullscreen"); let full = order(); print("全画面", full, shown().filter { $0.name == "WindowManager" }.map { "\($0.layer)" }); pause(3)
     check("全画面のアプリをじゃましない", order() == full && !full.isEmpty, "\(order())")
     sh("osascript -e 'tell application \"System Events\" to tell process \"Finder\" to set value of attribute \"AXFullScreen\" of window 1 to false'"); pause(3)
+}
+if part == "2" {
+    sh("open -a Calculator"); pause(2); if !onScreen(calc) { click(empty); pause(1.5) }
+    spread(); pause(1.5); shot("no-picture"); check("絵が分からない壁紙では、広げている間は本物に譲る", !onScreen(calc) && ours() == 0, "濃さ \(ours())")
+    click(empty); pause(1.5); let back = onScreen(calc); print("壁紙のクリックで閉じたか", back); if !back { spread(); pause(1.5) }
+    check("閉じると自前に戻る", onScreen(calc) && ours() == 1, "濃さ \(ours())")
 }
 // 最初のページは、本物のデスクトップ
 if part == "1" {

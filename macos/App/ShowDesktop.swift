@@ -1,7 +1,8 @@
 import AppKit
 
-/// 壁紙のクリックでアプリを隠してデスクトップを出し、もう一度クリックすると全部戻す。
-/// Mac の同じ機能は、隠してある本物のアイコンまで出してしまうので、使っている間だけ代わりに行う。
+/// 壁紙のクリックでデスクトップを出し、もう一度クリックすると全部戻す。
+/// 壁紙と同じ絵の下敷き（DeskPaper）がある時は、Mac の「デスクトップを表示」をそのまま使う。
+/// 下敷きがない時に Mac の機能を使うと、隠してある本物のアイコンまで出てしまうので、クリックの分だけ代わりに行う。
 @MainActor
 final class ShowDesktop {
     /// Mac の機能そのもの（キーやホットコーナーなど）でデスクトップが出ている間。本物のアイコンが見えているので、自前の方を引っ込める
@@ -28,8 +29,8 @@ final class ShowDesktop {
     private var sawCover = false
     private var isRevealed = false
     private var bareSince: Date?
-    /// Mac の機能を引き取ろうとした回数と、その時刻
-    private var tries = (count: 0, last: Date.distantPast)
+    /// 押した時に、Mac の機能でデスクトップが出ていたか
+    private var wasOut = false
 
     init(isShowing: @escaping () -> Bool, isActive: @escaping () -> Bool) {
         self.isShowing = isShowing
@@ -68,6 +69,7 @@ final class ShowDesktop {
         if keys == .control { return right(event) }
         guard isActive(), event.clickCount == 1, keys.isEmpty, isOnWallpaper() else { return }
         pressed = NSEvent.mouseLocation
+        press()
     }
 
     private func right(_ event: NSEvent) {
@@ -113,6 +115,12 @@ final class ShowDesktop {
         toggle()
     }
 
+    /// 自前の画面の、何もない所が押された。押しただけで Mac が先に閉じることがあるので、その前の様子を覚える
+    func press() { wasOut = Self.isSystemOut(Self.windows()) }
+
+    /// Mac の「デスクトップを表示」の間だけ出る枠（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
+    private static func isSystemOut(_ windows: [Window]) -> Bool { windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !isMission(windows) }
+
     /// 自前の画面の、何もない所がクリックされた
     func click() { if isActive() { toggle() } }
 
@@ -124,10 +132,16 @@ final class ShowDesktop {
     }
 
     func toggle() {
-        // 壁紙をクリックすると Finder が前に出て、隠した Finder のウィンドウだけ先に戻ることがある。それは「まだ出ている物」に数えない
-        let others = Self.apps().filter { $0.bundleIdentifier != Self.finder || !hidden.contains($0) }
-        Self.note("切り替え 出ている=\(isOut) 残り=\(others.map { $0.localizedName ?? "" }) 前=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
-        if isOut, others.isEmpty { showAll() } else { hideAll() }
+        if isOut { return showAll() }
+        let isNow = Self.isSystemOut(Self.windows())
+        if DeskPaper.shared.isLaid || wasOut || isNow {
+            Self.note("Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
+            // 出ている時に押して、もう閉じていれば、何もしない
+            if wasOut == isNow { System.showDesktop() }
+            return wasOut = false
+        }
+        Self.note("自前で出す 前=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
+        hideAll()
     }
 
     /// 確認の時だけ、動きを書き出す
@@ -205,7 +219,7 @@ final class ShowDesktop {
 
     /// デスクトップを出している間に新しいウィンドウが開いたら、Mac の機能と同じように終わる。ミッションコントロールの間は枠を引っ込める
     private func follow(_ windows: [Window]) {
-        guard !Self.isMission(windows) else { return border.set(false) }
+        guard !Self.isMission(windows), !Self.isSystemOut(windows) else { return border.set(false) }
         border.set(true)
         guard Date.now.timeIntervalSince(outSince) > 1.5, NSEvent.pressedMouseButtons == 0 else { return opened = 0 }
         let shown = Set(windows.filter { w in
@@ -219,34 +233,22 @@ final class ShowDesktop {
 
     // MARK: Mac の機能で出た時
 
-    /// キーやトラックパッド、ホットコーナーで「デスクトップを表示」にすると、隠してある本物のアイコンまで出てくる。
-    /// その時は Mac の方をすぐに閉じ、自前のアイコンを見せたまま、同じ動きを代わりに行う。
-    /// 普段は、Mac が本物のアイコンの手前に1枚の覆いを置いている。それがある間は、何も調べなくてよい
+    /// 下敷きがない時に、キーやトラックパッド、ホットコーナーで「デスクトップを表示」にすると、隠してある本物のアイコンが出てくる。
+    /// Mac の動きは止めずに、二重に見えないよう自前の方を引っ込める。
+    /// 普段は、Mac が本物のアイコンの手前に覆いを置いている。それがある間は、何も調べなくてよい
     private func watch() {
-        if isOut { follow(Self.windows()) }
-        guard isShowing() else { (cover, sawCover, tries.count) = (nil, false, 0); return set(false) }
-        if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { tries.count = 0; return set(false) }
-        let windows = Self.windows()
-        cover = windows.first { $0.owner == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }?.id
-        if cover != nil { sawCover = true }
-        // この目印は「デスクトップを表示」の間だけ出る（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
-        let isSystem = windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !Self.isMission(windows)
-        guard cover == nil, isSystem else {
-            // 閉じ終わった。次に出た時は、また新しい1回として扱う
-            if Date.now.timeIntervalSince(tries.last) > 1 { tries.count = 0 }
-            // 動きの途中でも覆いは消えるので、しばらく続いた時だけ譲る
-            let isBare = cover == nil && sawCover && !Self.isMission(windows) && windows.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }
-            if !isBare { bareSince = nil } else if bareSince == nil { bareSince = .now }
-            return set(bareSince.map { Date.now.timeIntervalSince($0) > 1 } ?? false)
-        }
-        bareSince = nil
-        guard Date.now.timeIntervalSince(tries.last) > 0.8 else { return }
-        // 指の動きの途中で断られることがあるので、3回まで頼み、それでもだめなら本物の方に譲る
-        guard tries.count < 3 else { return set(true) }
-        Self.note("Mac の機能で出た \(tries.count)")
-        if tries.count == 0 { toggle() }
-        tries = (tries.count + 1, .now)
-        System.showDesktop()
+        let windows = isOut ? Self.windows() : []
+        if isOut { follow(windows) }
+        guard isShowing(), !DeskPaper.shared.isLaid else { (cover, sawCover, bareSince) = (nil, false, nil); return set(false) }
+        if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { bareSince = nil; return set(false) }
+        let all = isOut ? windows : Self.windows()
+        cover = all.first { $0.owner == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }?.id
+        if cover != nil { (sawCover, bareSince) = (true, nil); return set(false) }
+        if Self.isSystemOut(all) { bareSince = nil; return set(true) }
+        // 動きの途中でも覆いは消えるので、しばらく続いた時だけ譲る
+        let isBare = sawCover && !Self.isMission(all) && all.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }
+        if !isBare { bareSince = nil } else if bareSince == nil { bareSince = .now }
+        set(bareSince.map { Date.now.timeIntervalSince($0) > 1 } ?? false)
     }
 
     private func set(_ on: Bool) {

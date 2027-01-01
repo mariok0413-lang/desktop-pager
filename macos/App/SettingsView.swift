@@ -34,6 +34,7 @@ struct SettingsView: View {
                 Section("外観") {
                     Choice("テーマ", selection: Binding { Contrast.shared.theme } set: { Contrast.shared.theme = $0 }, options: AppTheme.allCases, label: \.label)
                 }
+                PaperSettings()
                 UpdateSettings(updater: updater)
             }
             .scrollContentBackground(.hidden)
@@ -52,5 +53,33 @@ struct SettingsView: View {
             loginFailed = SMAppService.mainApp.status != .requiresApproval
         }
         login = SMAppService.mainApp.status
+    }
+}
+
+/// 「写真」から選んだ壁紙などでは、Mac から絵をもらえないので、同じ画像を選んでもらう。ファイルの壁紙では、何も出さない
+private struct PaperSettings: View {
+    private let paper = DeskPaper.shared
+
+    var body: some View {
+        if paper.source != .auto {
+            Section("デスクトップを表示した時") {
+                LabeledContent("壁紙の画像") {
+                    Menu(paper.source == .picked ? "変更" : "選択") {
+                        Button("写真から選択…") { paper.pickPhoto() }
+                        Button("ファイルから選択…") { paper.pickFile() }
+                        if paper.source == .picked {
+                            Divider()
+                            Button("選択した画像を削除", role: .destructive) { paper.removePicked() }
+                        }
+                    }
+                    .fixedSize()
+                }
+                Text(paper.source == .picked ? "壁紙を変更した時は、ここでも同じ画像に変更してください。" : "今の壁紙と同じ画像を選択すると、指を広げてデスクトップを表示した時も、開いているページのアイコンを表示します。")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if paper.pickFailed {
+                    Label("画像を読み込めませんでした", systemImage: "exclamationmark.triangle.fill").font(.callout)
+                }
+            }
+        }
     }
 }
