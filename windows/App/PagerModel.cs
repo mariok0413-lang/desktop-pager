@@ -76,6 +76,12 @@ internal sealed class PagerModel
     public List<Item> Items(Page page) => page.Items.Where(i => Entries.ContainsKey(i.Name)).ToList();
     public Grid GridFor(Page page) => new(Area.Width, Area.Height, Items(page).Count, IconScale);
 
+    private (Cell Cell, bool Renames, DateTime Until)? _next;
+    /// <summary>右クリックの「新規作成」で、新しいものができた。</summary>
+    public event Action<DesktopFolder.Entry>? Created;
+    /// <summary>右クリックの「貼り付け」や「新規作成」でできるものを、右クリックした所に置く。</summary>
+    public void PlaceNext(Cell cell, bool renames) => _next = (cell, renames, DateTime.UtcNow.AddSeconds(20));
+
     public Task Start() => Reload();
 
     /// <summary>続けて変わる間は少し待ってからまとめて読む。ずっと変わり続けていても、2秒に1回は読む。</summary>
@@ -104,9 +110,21 @@ internal sealed class PagerModel
         _folder.Watch(() => Dispatcher.UIThread.Post(ReloadSoon));
         // 急に全部なくなって見えた時は、フォルダーの置き換わりかもしれないので、前の分け方を控えておく
         if (read.All(e => e.File.Name.StartsWith("::")) && Board.Pages.Any(p => p.Items.Any(i => !i.IsSpecial))) _store.KeepCopy();
+        var known = IsReady ? Entries.Keys.ToHashSet() : null;
         Entries = read.ToDictionary(e => e.File.Name);
         (IsDenied, IsReady) = (false, true);
         if (!Change(b => b.Sync(read.Select(e => e.File).ToList(), new Grid(Area.Width, Area.Height).Capacity))) Changed?.Invoke();
+        if (known is not null && _next is { } next)
+        {
+            var fresh = Items(Board.Page).Select(i => i.Name).Where(n => !known.Contains(n)).ToList();
+            if (DateTime.UtcNow > next.Until) _next = null;
+            else if (fresh.Count > 0)
+            {
+                _next = null;
+                Put(fresh, next.Cell);
+                if (next.Renames && fresh.Count == 1) Created?.Invoke(Entries[fresh[0]]);
+            }
+        }
         foreach (var name in Pictures.Keys.Where(n => !Entries.ContainsKey(n)).ToList()) Pictures.Remove(name);
         // 今見えているページから先に読む
         var open = Board.Page.Items.Select(i => i.Name).ToHashSet();

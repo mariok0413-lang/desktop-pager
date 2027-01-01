@@ -52,7 +52,7 @@ internal sealed partial class Desk
             case (Key.F2, KeyModifiers.None): Rename(); break;
             case (Key.F5, _): _model.ReloadSoon(); break;
             case (Key.N, KeyModifiers.Control | KeyModifiers.Shift): NewFolder(); break;
-            case (Key.Apps, _) or (Key.F10, KeyModifiers.Shift): if (_selected.Count > 0) ShowMenu(_anchor is { } a && _selected.Contains(a) ? a : _selected.First()); break;
+            case (Key.Apps, _) or (Key.F10, KeyModifiers.Shift): if (_selected.Count > 0) ShowMenu(_anchor is { } a && _selected.Contains(a) ? a : _selected.First()); else if (Native.GetCursorPos(out var at)) ShowBlankMenu(at); break;
             case (Key.Escape, _): Select([]); break;
             case (Key.Left or Key.Right or Key.Up or Key.Down, KeyModifiers.None or KeyModifiers.Shift): Step(key, keys == KeyModifiers.Shift); break;
             case (Key.Home, _): Pick(ByPlace().FirstOrDefault()); break;

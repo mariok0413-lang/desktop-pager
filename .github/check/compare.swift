@@ -106,6 +106,8 @@ let tests: [(String, () -> String)] = [
     ("⌥⌘Vで移動", { click(at("apple.txt")); try? "x".write(toFile: "/tmp/move.txt", atomically: true, encoding: .utf8); NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([URL(filePath: "/tmp/move.txt") as NSURL]); key(9, [.maskCommand, .maskAlternate]); pause(1.5); return yes(there("move.txt") && !there("/tmp/move.txt")) }),
     ("⇧⌘Nで新規フォルダ", { click(at("apple.txt")); key(45, [.maskCommand, .maskShift]); pause(1.2); shot("new-folder"); key(7); key(7); key(36); pause(1); return "作る：" + yes(list().count == names.count + 1) + "、続けて名前を付ける：" + yes(there("xx")) }),
     ("フォルダの中へドラッグ", { drag(at("apple.txt"), at("folder1")); return yes(there("folder1/apple.txt") && !there("apple.txt")) }),
+    ("フォルダを別のフォルダへドラッグ", { try? fm.createDirectory(atPath: desk + "/folder2", withIntermediateDirectories: false); pause(mode == "page" ? 1.5 : 4); drag(at("folder2"), at("folder1")); return yes(there("folder1/folder2") && !there("folder2")) }),
+    ("⌘を押しながらフォルダへ（移動）", { let a = at("apple.txt"), b = at("folder1"); held = .maskCommand; drag(a, b); held = []; return yes(there("folder1/apple.txt") && !there("apple.txt")) }),
     ("⌥を押しながらフォルダへ（コピー）", { let a = at("apple.txt"), b = at("folder1"); held = .maskAlternate; sh("true"); drag(a, b); held = []; return yes(there("folder1/apple.txt") && there("apple.txt")) }),
     ("まとめてフォルダへ", { click(at("apple.txt")); held = .maskCommand; click(at("bear.txt")); held = []; drag(at("bear.txt"), at("folder1")); return yes(there("folder1/apple.txt") && there("folder1/bear.txt")) }),
     ("フォルダの上で待つと開く", { drag(at("apple.txt"), at("folder1"), hold: 3.5); return yes(finderWindows() == 1) }),

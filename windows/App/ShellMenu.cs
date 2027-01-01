@@ -16,6 +16,17 @@ internal static class ShellMenu
     {
         var entry = entries[0];
         if (Native.Bind(entries.Select(e => e.Path).ToList(), new("3981E225-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID) is not { } p) return false;
+        // 「名前の変更」は、エクスプローラーの画面がないと動かないので、自分の窓で行う
+        return Show(owner, p, [], extra, entries.Count == 1 ? 0x10u : 0, entry.Path.StartsWith("::") ? null : Path.GetDirectoryName(entry.Path), verb => { if (verb == "rename") RenameWindow.Open(entry); return verb == "rename"; });
+    }
+
+    /// <summary>フォルダーの何もない所のメニュー（「貼り付け」「新規作成」など）。top と bottom の間に並べる。</summary>
+    public static bool ShowFolder(Window owner, string folder, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> bottom, Action<string> chosen) =>
+        Native.Item(folder) is { } item && item.BindToHandler(0, new("3981E224-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID, out var p) == 0
+        && Show(owner, p, top, bottom, 0, folder, verb => { chosen(verb); return false; });
+
+    private static bool Show(Window owner, nint p, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> extra, uint flags, string? folder, Func<string, bool> handles)
+    {
         IContextMenu shell;
         try { shell = (IContextMenu)Marshal.GetObjectForIUnknown(p); } finally { Marshal.Release(p); }
         var full = shell as IContextMenu3;
@@ -33,16 +44,15 @@ internal static class ShellMenu
         Win32Properties.AddWndProcHookCallback(owner, pass);
         try
         {
-            var run = Native.Menu(owner.Handle(), extra, menu => shell.QueryContextMenu(menu, 0, First, Last, (entries.Count == 1 ? 0x10u : 0) | more) >= 0, id => command = id);
+            var run = Native.Menu(owner.Handle(), [.. top, .. extra], menu => shell.QueryContextMenu(menu, (uint)top.Count, First, Last, flags | more) >= 0, id => command = id);
             if (run is not null) { run(); return true; }
             if (command == 0) return true;
-            // 「名前の変更」は、エクスプローラーの画面がないと動かないので、自分の窓で行う
-            if (Verb(shell, command - First) == "rename") { RenameWindow.Open(entry); return true; }
+            if (handles(Verb(shell, command - First))) return true;
             Native.GetCursorPos(out var at);
             var info = new CommandInfo
             {
                 Size = Marshal.SizeOf<CommandInfo>(), Mask = 0x4000 | 0x20000000, Owner = owner.Handle(), Verb = command - First, VerbW = command - First, Show = 1, Point = at,
-                DirectoryW = entry.Path.StartsWith("::") ? null : Path.GetDirectoryName(entry.Path),
+                DirectoryW = folder,
             };
             shell.InvokeCommand(ref info);
             return true;

@@ -52,15 +52,15 @@ internal sealed partial class Desk
         Build();
         model.Changed += Refresh;
         edge.Changed += PlaceBar;
-        Native.WatchDesktop(p => Dispatcher.UIThread.Post(() => Pressed(p)), isMenu => Dispatcher.UIThread.Post(() => Changing(isMenu)));
+        Native.WatchDesktop(p => Dispatcher.UIThread.Post(() => Pressed(p)), () => Dispatcher.UIThread.Post(Changing), p => Dispatcher.UIThread.Post(() => RightClicked(p)));
+        model.Created += entry => { if (!entry.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) RenameWindow.Open(entry); };
         _look = new(TimeSpan.FromMilliseconds(350), DispatcherPriority.Background, (_, _) => _ = Follow());
         _look.Stop();
         _root.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
         {
             if (!_model.IsShowing || (e.KeyModifiers & KeyModifiers.Control) == 0 || e.Delta.Y == 0) return;
             e.Handled = true;
-            _ = Worker.Shell.Run(() => RealIcons.Zoom(e.Delta.Y > 0));
-            Changing(false);
+            Resize(Math.Clamp((int)(_model.Settings.IconPixels * (e.Delta.Y > 0 ? 1.15 : 1 / 1.15)), 32, 256));
         });
     }
 
@@ -122,45 +122,40 @@ internal sealed partial class Desk
         _shape = "";
     }
 
-    // 右クリックの「表示」と「並べ替え」は、隠れている本物のデスクトップに届く。結果を見て、開いているページに写す
+    // Ctrl を押しながらのホイールは、隠れている本物のデスクトップの大きさを変える。それに合わせる
     private readonly DispatcherTimer _look;
-    private RealIcons.Layout? _real;
-    private Guid? _realPage;
     private bool _isLooking;
-    private DateTime _lookUntil, _menuUntil;
+    private DateTime _lookUntil;
     private (Guid Page, SortKey Key, bool Backward)? _sorted;
 
-    private void Changing(bool isMenu)
+    private void Changing()
     {
         if (!_model.IsShowing) return;
-        _lookUntil = DateTime.UtcNow.AddSeconds(15);
-        if (isMenu) _menuUntil = DateTime.UtcNow.AddSeconds(60);
+        _lookUntil = DateTime.UtcNow.AddSeconds(3);
         _look.Start();
     }
 
     private async Task Follow()
     {
-        if (!_model.IsShowing || DateTime.UtcNow > _lookUntil && (DateTime.UtcNow > _menuUntil || !Native.IsDesktop(Native.GetForegroundWindow()))) { _look.Stop(); return; }
+        if (!_model.IsShowing || DateTime.UtcNow > _lookUntil) { _look.Stop(); return; }
         if (_isLooking) return;
         _isLooking = true;
-        try
-        {
-            var (page, old) = (_model.Board.Page.Id, _real);
-            if (await Worker.Shell.Run(RealIcons.Look) is not { } now || !_model.IsShowing || page != _model.Board.Page.Id) return;
-            _model.SetIconPixels(now.Pixels);
-            if (old is not null && _realPage == page && DateTime.UtcNow < _menuUntil && now.WasSorted(old))
-            {
-                // 同じものを続けて選んだ時は、逆の順にする
-                var natural = now.Key is SortKey.Size or SortKey.Changed;
-                var backward = _sorted is { } s && s.Page == page && s.Key == now.Key ? !s.Backward : natural;
-                _sorted = (page, now.Key, backward);
-                _model.Arrange(now.Key, backward);
-                await Worker.Shell.Run(() => RealIcons.PutBack(old));
-                now = await Worker.Shell.Run(RealIcons.Look);
-            }
-            (_real, _realPage) = (now, page);
-        }
-        finally { _isLooking = false; }
+        try { _model.SetIconPixels(await Worker.Shell.Run(RealIcons.Pixels)); } finally { _isLooking = false; }
+    }
+
+    private void Resize(int pixels)
+    {
+        _model.SetIconPixels(pixels);
+        _ = Worker.Shell.Run(() => RealIcons.Resize(pixels));
+    }
+
+    /// <summary>同じものを続けて選んだ時は、逆の順にする。</summary>
+    private void Arrange(SortKey key)
+    {
+        var page = _model.Board.Page.Id;
+        var backward = _sorted is { } s && s.Page == page && s.Key == key ? !s.Backward : key is SortKey.Size or SortKey.Changed;
+        _sorted = (page, key, backward);
+        _model.Arrange(key, backward);
     }
 
     public void Hide() { if (!_isClosed) _window?.Hide(); }
@@ -192,6 +187,7 @@ internal sealed partial class Desk
 
     private void Refresh()
     {
+        Native.TakesRight = _model.IsShowing;
         if (!_model.IsPaging) { Hide(); return; }
         Show();
         var (board, page) = (_model.Board, _model.Board.Page);
@@ -206,9 +202,9 @@ internal sealed partial class Desk
         if (_shown != page.Id)
         {
             Turn(view);
-            // ページを開いた時の、本物の方の大きさと並びを見ておく
-            (_real, _sorted, _lookUntil) = (null, null, DateTime.UtcNow.AddSeconds(2));
-            if (_model.IsShowing) _look.Start();
+            // 最初のページで大きさを変えた後かもしれないので、見直しておく
+            _sorted = null;
+            Changing();
         }
         Shape();
     }
@@ -324,6 +320,44 @@ internal sealed partial class Desk
         if (others.Count > 0) own.Add(new("ページに移動", Children: others));
         Focus();
         if (!ShellMenu.Show(_edge.IsOpen ? _edge.Window : _focus, entries, [new(null), .. own])) Pop([new("開く", () => entries.ForEach(DesktopFolder.Open)), .. own]);
+    }
+
+    private void RightClicked(NativePoint at)
+    {
+        if (!_model.IsShowing) return;
+        // 自分のメニューを開いたまま、別の所を右クリックした時は、先に閉じてから開き直す
+        if (!_isMenuOpen) { ShowBlankMenu(at); return; }
+        Native.CloseMenus(_edge.IsOpen ? _edge.Handle : _focus.Handle());
+        DispatcherTimer.RunOnce(() => { if (!_isMenuOpen) ShowBlankMenu(at); }, TimeSpan.FromMilliseconds(80));
+    }
+
+    private bool _isMenuOpen;
+
+    /// <summary>何もない所の右クリックメニュー。本物のアイコンを隠している間は、エクスプローラーの「並べ替え」が選べなくなるので、代わりに出す。
+    /// 「貼り付け」「新規作成」などは、Windows から受け取ったものをそのまま並べる。</summary>
+    private void ShowBlankMenu(NativePoint at)
+    {
+        Select([]);
+        Focus();
+        var spot = _root.PointToClient(new PixelPoint(at.X, at.Y)) - _area.Position;
+        var cell = _model.GridFor(_model.Board.Page).At(spot.X, spot.Y);
+        List<Native.MenuItem> top =
+        [
+            new("表示", Children: [new("大アイコン", () => Resize(96)), new("中アイコン", () => Resize(48)), new("小アイコン", () => Resize(32))]),
+            new("並べ替え", Children: [new("名前", () => Arrange(SortKey.Name)), new("サイズ", () => Arrange(SortKey.Size)), new("項目の種類", () => Arrange(SortKey.Kind)), new("更新日時", () => Arrange(SortKey.Changed))]),
+            new("最新の情報に更新", _model.ReloadSoon), new(null),
+            new("元に戻す", () => Native.TellDesktop(Undo)), new("やり直し", Redo), new(null),
+        ];
+        void First() => _model.Go(0);
+        List<Native.MenuItem> bottom =
+        [
+            new(null), new("ディスプレイ設定", () => DesktopFolder.Start("ms-settings:display")), new("個人用設定", () => DesktopFolder.Start("ms-settings:personalization")),
+            new("エクスプローラーで開く", () => DesktopFolder.Start(DesktopFolder.Mine)),
+            new("最初のページで使える項目", Children: [new("アイコンの自動整列", First), new("アイコンを等間隔に整列", First), new("デスクトップ アイコンの表示", First)]),
+        ];
+        _isMenuOpen = true;
+        try { if (!ShellMenu.ShowFolder(_edge.IsOpen ? _edge.Window : _focus, DesktopFolder.Mine, top, bottom, verb => _model.PlaceNext(cell, renames: verb != "paste"))) Pop([.. top, .. bottom.Skip(1)]); }
+        finally { _isMenuOpen = false; }
     }
 
     /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>

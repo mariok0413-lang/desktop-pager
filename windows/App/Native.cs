@@ -175,10 +175,40 @@ internal static class Native
         var ids = new List<nint>();
         try
         {
-            foreach (var p in paths) if (SHParseDisplayName(p, 0, out var id, 0, out _) == 0) ids.Add(id);
+            // 自分のデスクトップと共通のデスクトップのものが混ざると、置き場所が違って一緒に扱えない。
+            // 2つを重ねたデスクトップの中の番号を使うと、エクスプローラーと同じように扱える
+            if (paths.Select(Path.GetDirectoryName).Distinct().Count() > 1) ids.AddRange(OnDesktop(paths));
+            if (ids.Count != paths.Count) foreach (var id in ids) Marshal.FreeCoTaskMem(id);
+            if (ids.Count != paths.Count) ids.Clear();
+            if (ids.Count == 0) foreach (var p in paths) if (SHParseDisplayName(p, 0, out var id, 0, out _) == 0) ids.Add(id);
             return ids.Count > 0 && SHCreateShellItemArrayFromIDLists((uint)ids.Count, ids.ToArray(), out var items) == 0 && items!.BindToHandler(0, handler, iid, out result) == 0 ? result : null;
         }
         finally { foreach (var id in ids) Marshal.FreeCoTaskMem(id); }
+    }
+
+    [ComImport, Guid("70629033-E363-4A28-A567-0DB78006E6D7"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IEnumItems { [PreserveSig] int Next(uint count, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item, out uint got); }
+    [DllImport("shell32.dll")] private static extern int SHGetSpecialFolderLocation(nint h, int kind, out nint id);
+    [DllImport("shell32.dll")] private static extern int SHCreateItemFromIDList(nint id, in Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
+    [DllImport("shell32.dll")] private static extern int SHGetIDListFromObject([MarshalAs(UnmanagedType.IUnknown)] object item, out nint id);
+
+    private static IEnumerable<nint> OnDesktop(IReadOnlyList<string> paths)
+    {
+        if (SHGetSpecialFolderLocation(0, 0, out var root) != 0) return [];
+        IShellItem? desktop;
+        try { if (SHCreateItemFromIDList(root, typeof(IShellItem).GUID, out desktop) != 0) return []; } finally { Marshal.FreeCoTaskMem(root); }
+        if (desktop!.BindToHandler(0, new("94F60519-2850-4924-AA5A-D15E84868039"), typeof(IEnumItems).GUID, out var p) != 0) return [];
+        IEnumItems all;
+        try { all = (IEnumItems)Marshal.GetObjectForIUnknown(p); } finally { Marshal.Release(p); }
+        var found = new Dictionary<string, nint>(StringComparer.OrdinalIgnoreCase);
+        while (all.Next(1, out var item, out var got) == 0 && got == 1 && item is not null)
+        {
+            if (item.GetDisplayName(0x80028000, out var text) != 0) continue;
+            string? path;
+            try { path = Marshal.PtrToStringUni(text); } finally { Marshal.FreeCoTaskMem(text); }
+            if (path is not null && paths.Contains(path, StringComparer.OrdinalIgnoreCase) && !found.ContainsKey(path) && SHGetIDListFromObject(item, out var id) == 0) found[path] = id;
+        }
+        return paths.Where(found.ContainsKey).Select(n => found[n]).ToList();
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string cls, string? name);
@@ -228,14 +258,40 @@ internal static class Native
     /// <summary>Ctrl か Shift を押しているか。</summary>
     public static bool IsAdding => GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x10) < 0;
 
+    /// <summary>デスクトップの右クリックを、自分で受け取るか。</summary>
+    public static volatile bool TakesRight;
+    private static bool _tookRight;
+    [StructLayout(LayoutKind.Sequential)] private struct ThreadLook { public int Size, Flags; public nint Active, Focus, Capture, Menu, Moving, Caret; public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref ThreadLook look);
+
+    /// <summary>ほかのアプリのメニューが開いているか。その時の右クリックは、メニューを閉じるために相手へ届ける。</summary>
+    private static bool IsOthersMenu
+    {
+        get
+        {
+            var front = GetForegroundWindow();
+            var look = new ThreadLook { Size = Marshal.SizeOf<ThreadLook>() };
+            return !IsMine(front) && GetGUIThreadInfo(GetWindowThreadProcessId(front, out _), ref look) && (look.Flags & 0x14) != 0;
+        }
+    }
+
+    public static void CloseMenus(nint owner) => PostMessage(owner, 0x1F, 0, 0);
+
     /// <summary>本物のデスクトップの上で左ボタンが押された時に知らせる。クリックはそのままエクスプローラーへ届く。
     /// 画面の仕事が混んでいてもマウスが重くならないように、専用のスレッドで受け取る。</summary>
-    public static void WatchDesktop(Action<NativePoint> pressed, Action<bool> changing)
+    public static void WatchDesktop(Action<NativePoint> pressed, Action changing, Action<NativePoint> right)
     {
         nint Proc(int code, nint message, nint data)
         {
-            // 右クリックと、Ctrl を押しながらのホイールは、大きさや並びを変えるかもしれない
-            if (code >= 0 && (message == 0x205 || message == 0x20A && GetAsyncKeyState(0x11) < 0) && IsDesktop(GetAncestor(WindowFromPoint(Marshal.PtrToStructure<NativePoint>(data)), 2))) changing(message == 0x205);
+            // Ctrl を押しながらのホイールは、アイコンの大きさを変える
+            if (code >= 0 && message == 0x20A && GetAsyncKeyState(0x11) < 0 && IsDesktop(GetAncestor(WindowFromPoint(Marshal.PtrToStructure<NativePoint>(data)), 2))) changing();
+            // 2ページ目からは、自前のメニューを出すので、エクスプローラーには届けない
+            if (code >= 0 && message == 0x204)
+            {
+                _tookRight = TakesRight && IsDesktop(GetAncestor(WindowFromPoint(Marshal.PtrToStructure<NativePoint>(data)), 2)) && !IsOthersMenu;
+                if (_tookRight) return 1;
+            }
+            if (code >= 0 && message == 0x205 && _tookRight) { _tookRight = false; right(Marshal.PtrToStructure<NativePoint>(data)); return 1; }
             if (code >= 0 && message == 0x201)
             {
                 var p = Marshal.PtrToStructure<NativePoint>(data);

@@ -74,5 +74,11 @@ internal sealed class DesktopFolder
         catch (Exception x) when (x is System.ComponentModel.Win32Exception or FileNotFoundException) { }
     }
 
+    public static void Start(string what)
+    {
+        try { Process.Start(new ProcessStartInfo(what) { UseShellExecute = true }); }
+        catch (Exception x) when (x is System.ComponentModel.Win32Exception or FileNotFoundException) { }
+    }
+
     public static void Reveal(Entry e) => Process.Start("explorer.exe", $"/select,\"{e.Path}\"");
 }
