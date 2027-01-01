@@ -22,3 +22,13 @@ for n in 0..<12 {
     print(ok ? "OK" : "NG", n, was ? "閉じる" : "出す", Int(Date.now.timeIntervalSince(from) * 1000), "ミリ秒 前のアプリ", before, "→", front(), "枠", frame(), fault); pause(1.2)
 }
 print("だめだった数", bad, "ミッションコントロールが出た", flashes)
+
+// くらべるため、同じことをキーボードの F11 でも行う。ミッションコントロールの印が同じように出るなら、それは「デスクトップを表示」そのものの動き
+flashes = 0; var same = 0
+for _ in 0..<12 {
+    let was = out(), from = Date.now
+    for down in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: 103, keyDown: down); e?.flags = .maskSecondaryFn; e?.post(tap: .cghidEventTap) }
+    while out() == was, Date.now.timeIntervalSince(from) < 3 { pause(0.01); if mission() { flashes += 1 } }
+    if out() != was { same += 1 }; pause(1.2)
+}
+print("F11 で動いた数", same, "ミッションコントロールが出た", flashes)

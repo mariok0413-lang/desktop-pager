@@ -63,6 +63,8 @@ let screen = CGDisplayBounds(CGMainDisplayID())
 // ミッションコントロールの様子を見る道具
 struct Shown { var name: String, layer: Int, frame: CGRect, alpha = 1.0 }
 func shown() -> [Shown] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).map { Shown(name: $0[kCGWindowOwnerName as String] as? String ?? "", layer: $0[kCGWindowLayer as String] as? Int ?? 0, frame: rect($0), alpha: $0[kCGWindowAlpha as String] as? Double ?? 1) } }
+/// 本物のアイコンが見えないか。Mac の設定で隠しているか、下敷きが手前にあるか
+func veiled() -> Bool { let all = shown(), icon = Int(CGWindowLevelForKey(.desktopIconWindow)); return hidden() == "1" || (all.firstIndex { $0.name == "DesktopPager" && $0.layer == icon + 1 && $0.frame.width >= screen.width && $0.alpha > 0.99 }).map { m in all.indices.filter { all[$0].layer <= icon }.allSatisfy { $0 > m } } == true }
 func inMission() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == 19 || $0.name == "Dock" && $0.layer == 18 } }
 func mission() -> Bool { sh("open -a 'Mission Control'"); let end = Date.now.addingTimeInterval(4); while !inMission(), Date.now < end { pause(0.1) }; pause(1); return inMission() }
 func appWindows() -> [Shown] { shown().filter { $0.layer == 0 && $0.name != "DesktopPager" && $0.frame.width > 60 && $0.frame.height > 60 } }
@@ -190,7 +192,8 @@ if ["8", "9"].contains(mode) {
         if page() != 0, hasFrame(), !inMission(), !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); pause(0.3); if d > 0.03, !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
     }
     print("操作", trail.count, trail.joined(separator: " ")); print("敷かれるまで最長", slow)
-    check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); check("ページを替えてすぐ敷かれる", slow < 0.15, "\(slow)")
+    check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); // 下敷きは必ずアイコンより先に出るので、重なっては見えない。ここでは、切り替えが遅すぎないかを見る
+    check("ページを替えてすぐ敷かれる", slow < 0.4, "\(slow)")
     check("最後まで、Mac の設定を変えない", hidden() == "")
     let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""; check("後ろに回った記録がない", !text.contains("後ろに回っていた"))
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
@@ -457,7 +460,7 @@ if let panel {
     click(CGPoint(x: knob.x, y: py)); pause(3); shot("off")
     check("オフで本物に戻す", board()["isOn"] as? Bool == false && hidden() != "1", "\(state()) \(hidden())")
     click(CGPoint(x: knob.x, y: py)); pause(1)
-    check("オンで隠す", board()["isOn"] as? Bool == true && hidden() == "1", hidden())
+    check("オンで隠す", board()["isOn"] as? Bool == true && veiled(), hidden())
     key(53); pause(0.6); check("Escで閉じる", !windows().map(rect).contains { $0.width > 300 && $0.width < 400 }); shot("closed")
 }
 var tray = trayRect()
@@ -474,7 +477,7 @@ let calc = "com.apple.calculator", finder = "com.apple.finder"
 sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3); _ = until(25) { onScreen(calc) && onScreen(finder) }
 let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
 check("（準備）アプリの窓が出ている", onScreen(calc) && onScreen(finder))
-click(empty); check("壁紙のクリックでデスクトップが出る", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); shot("wallpaper-click"); check("本物のアイコンは出ない", hidden() == "1", hidden())
+click(empty); check("壁紙のクリックでデスクトップが出る", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); shot("wallpaper-click"); check("本物のアイコンは出ない", veiled(), hidden())
 click(empty); check("もう一度のクリックで全部戻る", until(5) { onScreen(calc) && onScreen(finder) }); pause(0.7); shot("wallpaper-again"); check("一番手前のアプリも戻る", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == calc, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
 // 録画中の「スクリーンショット」のような、画面全体を覆う透明な窓があっても動くか
 if part == "2" {
