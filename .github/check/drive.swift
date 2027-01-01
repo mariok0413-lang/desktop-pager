@@ -111,6 +111,18 @@ func find(_ name: String) -> CGPoint? {
     }
     return look(AXUIElementCreateApplication(app.processIdentifier), 0)
 }
+// 壁紙の最初のクリックだけを、短く試す
+if CommandLine.arguments.last == "3" {
+    let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
+    func front() { sh("open -a Calculator"); pause(3) }
+    func both(_ name: String) { click(wall); check("\(name)：壁紙のクリックで隠れる", until(4) { !onScreen(calc) }); pause(0.5); click(wall); check("\(name)：もう一度で戻る", until(4) { onScreen(calc) }); pause(1) }
+    front(); both("そのまま")
+    click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1); click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1); front(); both("メニューバーの矢印の後")
+    right(CGPoint(x: trayRect().midX, y: 15)); check("メニューバーの右クリック", find("終了") != nil); shot("tray-menu"); key(53); pause(0.5); check("Escで閉じる", find("終了") == nil); front(); both("メニューをEscで閉じた後")
+    right(CGPoint(x: trayRect().midX, y: 15)); if let q = find("ページ 3") { click(q); pause(1) }; check("メニューからページ 3", board()["current"] as? Int == 2, state()); front(); both("メニューで選んだ後")
+    right(CGPoint(x: trayRect().midX, y: 15)); click(CGPoint(x: wall.x, y: wall.y + 40)); pause(1); front(); both("メニューを外のクリックで閉じた後")
+    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
 /// ドラッグ中に、画面の上の真ん中に出る一覧
 func isStrip(_ w: [String: Any]) -> Bool { let r = rect(w); return r.minY < 2 && r.width > 200 && r.width < screen.width && r.height > 50 && r.height < 110 && abs(r.midX - screen.midX) < 3 }
 /// 開いている右クリックメニューの項目。画面の場所から、メニュー全体をたどる

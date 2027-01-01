@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       runner: { description: "動かす Mac（xcode-27 は macOS 27、macos-26-intel は macOS 26）", required: false, default: xcode-27 }
+      parts: { description: "動かす分（3 は最初のクリックだけ）", required: false, default: "[1, 2, 3]" }
 
 permissions:
   contents: read
@@ -12,7 +13,7 @@ jobs:
   drive:
     strategy:
       fail-fast: false
-      matrix: { part: [1, 2] }
+      matrix: { part: "${{ fromJSON(inputs.parts) }}" }
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 18
     steps:
