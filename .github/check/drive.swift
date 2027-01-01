@@ -70,7 +70,7 @@ shot("before")
 // 最初のページは本物のデスクトップ。2ページ目に40個、3ページ目に14個を入れた所から始める
 do {
     func page(_ n: String, _ c: Int, _ r: ClosedRange<Int>?) -> [String: Any] { ["id": UUID().uuidString, "name": n, "color": c, "items": r.map { $0.map { ["name": "sample file \($0).txt"] } } ?? []] }
-    try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, nil), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
+    try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, 55...150), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
 }
 let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
