@@ -1,0 +1,33 @@
+name: 操作の確認（Mac）
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner: { description: "動かす Mac（xcode-27 は macOS 27、macos-26-intel は macOS 26）", required: false, default: xcode-27 }
+
+permissions:
+  contents: read
+
+jobs:
+  drive:
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2] }
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: 組み立て
+        run: |
+          xcodebuild build -project macos/DesktopPager.xcodeproj -scheme DesktopPager -destination 'platform=macOS' -derivedDataPath out | tail -3
+          swiftc -swift-version 5 -o drive .github/check/drive.swift
+      - name: 動かす
+        timeout-minutes: 13
+        run: |
+          sw_vers; mkdir -p shots
+          for i in $(seq 1 150); do echo x > "$HOME/Desktop/sample file $i.txt"; done
+          python3 .github/check/review-server.py shots/review.txt &
+          ./drive "$PWD/shots" "$PWD/out/Build/Products/Debug/DesktopPager.app/Contents/MacOS/DesktopPager" "$HOME" ${{ matrix.part }} 2>&1 | tee shots/log.txt; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "check-${{ matrix.part }}", path: shots, retention-days: 3 }

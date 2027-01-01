@@ -1,0 +1,423 @@
+// 使い捨ての Mac の上で、DesktopPager を実際にクリックやドラッグで動かして確かめる
+import AppKit
+let out = CommandLine.arguments[1], exe = CommandLine.arguments[2], root = CommandLine.arguments[3]
+// 2つに分けて、2台で同時に進める。1：まとめて選ぶ・広げる・最初のページ　2：壁紙のクリック・ミッションコントロール・右クリック
+let part = CommandLine.arguments.dropFirst(4).first ?? "1"
+setvbuf(stdout, nil, _IONBF, 0)
+func pause(_ s: Double) { usleep(UInt32(s * 1e6)) }
+@discardableResult func sh(_ c: String) -> String {
+    let p = Process(), o = Pipe(); p.executableURL = URL(filePath: "/bin/zsh"); p.arguments = ["-c", c]; p.standardOutput = o; try? p.run()
+    let end = Date.now.addingTimeInterval(8); while p.isRunning, Date.now < end { usleep(30_000) }
+    if p.isRunning { p.terminate(); print("打ち切り", c.prefix(50)) }
+    return String(decoding: o.fileHandleForReading.availableData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+func mouse(_ t: CGEventType, _ p: CGPoint, clicks: Int64 = 1) {
+    let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: t == .rightMouseDown || t == .rightMouseUp ? .right : .left)
+    e?.setIntegerValueField(.mouseEventClickState, value: clicks); e?.post(tap: .cghidEventTap); pause(0.06)
+}
+func click(_ p: CGPoint) { mouse(.mouseMoved, p); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p); pause(0.9) }
+func right(_ p: CGPoint) { mouse(.mouseMoved, p); mouse(.rightMouseDown, p); mouse(.rightMouseUp, p); pause(0.9) }
+func drag(_ a: CGPoint, _ b: CGPoint, hold: Double = 0.3) {
+    mouse(.mouseMoved, a); mouse(.leftMouseDown, a)
+    for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+    pause(hold); mouse(.leftMouseDragged, CGPoint(x: b.x + 1, y: b.y)); mouse(.leftMouseUp, b); pause(1)
+}
+func key(_ code: CGKeyCode) { for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: d); e?.flags = []; e?.post(tap: .cghidEventTap); pause(0.05) }; pause(0.6) }
+var shots = 0
+func self_key(_ c: CGKeyCode) { key(c); pause(0.1) }
+func shot(_ n: String) { shots += 1; sh("screencapture -x \(out)/\(String(format: "%02d", shots))-\(n).png") }
+func board() -> [String: Any] { (try? JSONSerialization.jsonObject(with: Data(contentsOf: URL(filePath: root + "/pages.json")))) as? [String: Any] ?? [:] }
+func pages() -> [[String: Any]] { board()["pages"] as? [[String: Any]] ?? [] }
+func state() -> String {
+    let list: [String] = pages().map { p in let n = p["name"] as? String ?? ""; let c = (p["items"] as? [Any])?.count ?? 0; return "\(n)[\(c)]" }
+    let b = board(); let cur = b["current"] as? Int ?? -1; let on = b["isOn"] as? Bool ?? false
+    return "開いている=\(cur) \(list.joined(separator: " ")) オン=\(on)"
+}
+func items(_ p: Int) -> [[String: Any]] { let all = pages(); return p < all.count ? (all[p]["items"] as? [[String: Any]] ?? []) : [] }
+func item(_ n: String) -> (Int, [String: Any])? {
+    for i in pages().indices { for f in items(i) where f["name"] as? String == n { return (i, f["cell"] as? [String: Any] ?? [:]) } }
+    return nil
+}
+func named(_ page: Int, _ column: Int, _ row: Int) -> String {
+    for f in items(page) { let c = f["cell"] as? [String: Any] ?? [:]; if c["column"] as? Int == column, c["row"] as? Int == row { return f["name"] as? String ?? "" } }
+    return ""
+}
+func place(_ n: String) -> [Int] { guard let (p, c) = item(n) else { return [] }; return [p, c["column"] as? Int ?? -1, c["row"] as? Int ?? -1] }
+func windows() -> [[String: Any]] {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return all.filter { ($0[kCGWindowOwnerName as String] as? String ?? "") == "DesktopPager" }
+}
+func rect(_ w: [String: Any]) -> CGRect { CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)! }
+func hidden() -> String { sh("defaults read com.apple.WindowManager StandardHideDesktopIcons 2>/dev/null") }
+var failed = 0
+func check(_ n: String, _ ok: Bool, _ more: String = "") { if !ok { failed += 1 }; print(ok ? "OK " : "NG ", n, more) }
+
+// 小さい画面で始まる Mac があるので、いつも同じ広さにする
+if CGDisplayBounds(CGMainDisplayID()).width < 1900 {
+    let modes = CGDisplayCopyAllDisplayModes(CGMainDisplayID(), nil) as? [CGDisplayMode] ?? []
+    print("選べる広さ", Set(modes.map { "\($0.width)x\($0.height)" }).sorted().joined(separator: " "))
+    if let m = modes.first(where: { $0.width == 1920 && $0.height == 1080 }) ?? modes.filter({ $0.width >= 1600 }).min(by: { $0.width < $1.width }) { print("広さを変える", CGDisplaySetDisplayMode(CGMainDisplayID(), m, nil).rawValue); pause(4) }
+}
+let screen = CGDisplayBounds(CGMainDisplayID())
+// ミッションコントロールの様子を見る道具
+struct Shown { var name: String, layer: Int, frame: CGRect }
+func shown() -> [Shown] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).map { Shown(name: $0[kCGWindowOwnerName as String] as? String ?? "", layer: $0[kCGWindowLayer as String] as? Int ?? 0, frame: rect($0)) } }
+func inMission() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == 19 || $0.name == "Dock" && $0.layer == 18 } }
+func mission() -> Bool { sh("open -a 'Mission Control'"); let end = Date.now.addingTimeInterval(4); while !inMission(), Date.now < end { pause(0.1) }; pause(1); return inMission() }
+func appWindows() -> [Shown] { shown().filter { $0.layer == 0 && $0.name != "DesktopPager" && $0.frame.width > 60 && $0.frame.height > 60 } }
+func order() -> [String] { appWindows().map { "\($0.name)\(Int($0.frame.width))x\(Int($0.frame.height))" } }
+shot("before")
+// 最初のページは本物のデスクトップ。2ページ目に40個、3ページ目に14個を入れた所から始める
+do {
+    func page(_ n: String, _ c: Int, _ r: ClosedRange<Int>?) -> [String: Any] { ["id": UUID().uuidString, "name": n, "color": c, "items": r.map { $0.map { ["name": "sample file \($0).txt"] } } ?? []] }
+    try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, nil), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
+}
+let app = Process(); app.executableURL = URL(filePath: exe)
+app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
+app.arguments = ["--quiet"]
+try! app.run(); pause(7)
+shot("start"); print(state()); check("起動で本物を隠す", hidden() == "1", hidden())
+for w in windows() { print("窓", w[kCGWindowLayer as String]!, rect(w)) }
+check("ページに入れていない物は最初のページ", pages().count == 3 && items(1).count == 40 && items(0).count >= 96, state())
+// メニューバーのアイコンは、別の持ち主の窓に描かれることがあるので、読み上げ用の情報からも探す
+var icon: CGPoint?
+for w in windows() { let r = rect(w); if r.minY < 5, r.height < 45, r.width < 260 { icon = CGPoint(x: r.midX, y: r.midY); print("メニューバーの幅", r) } }
+func trayRect() -> CGRect {
+    for w in windows() { let r = rect(w); if r.minY < 5, r.height < 45, r.width < 260 { return r } }
+    let me = AXUIElementCreateApplication(app.processIdentifier); var v: CFTypeRef?, c: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(me, "AXExtrasMenuBar" as CFString, &v) == .success, let bar = v else { return .zero }
+    AXUIElementCopyAttributeValue(bar as! AXUIElement, kAXChildrenAttribute as CFString, &c)
+    guard let e = (c as? [AXUIElement])?.first else { return .zero }
+    var p: CFTypeRef?, s: CFTypeRef?; AXUIElementCopyAttributeValue(e, kAXPositionAttribute as CFString, &p); AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &s)
+    var r = CGRect.zero; if let p, let s { AXValueGetValue(p as! AXValue, .cgPoint, &r.origin); AXValueGetValue(s as! AXValue, .cgSize, &r.size) }
+    return r
+}
+if icon == nil, trayRect() != .zero { icon = CGPoint(x: trayRect().midX, y: trayRect().midY) }
+print("メニューバー", trayRect())
+// 読み上げ用の名前から、押す場所を探す
+func ax(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; return AXUIElementCopyAttributeValue(e, k as CFString, &v) == .success ? v : nil }
+func find(_ name: String) -> CGPoint? {
+    if let p = inMenu(name) { return p }
+    func look(_ e: AXUIElement, _ depth: Int) -> CGPoint? {
+        let texts = [kAXTitleAttribute, kAXDescriptionAttribute, kAXHelpAttribute].compactMap { ax(e, $0) as? String }
+        if texts.contains(name), let p = ax(e, kAXPositionAttribute), let s = ax(e, kAXSizeAttribute) {
+            var a = CGPoint.zero, b = CGSize.zero; AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b)
+            return CGPoint(x: a.x + b.width / 2, y: a.y + b.height / 2)
+        }
+        guard depth < 14 else { return nil }
+        for c in ax(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { if let f = look(c, depth + 1) { return f } }
+        return nil
+    }
+    return look(AXUIElementCreateApplication(app.processIdentifier), 0)
+}
+/// 開いている右クリックメニューの項目。画面の場所から、メニュー全体をたどる
+func inMenu(_ name: String) -> CGPoint? {
+    for w in windows() where (w[kCGWindowLayer as String] as? Int ?? 0) == 101 && rect(w).width < 500 {
+        for y in [18.0, 30, 42] {
+            var hit: AXUIElement?; AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(rect(w).midX), Float(rect(w).minY + y), &hit)
+            var e = hit
+            for _ in 0..<4 {
+                guard let now = e else { break }
+                if ax(now, kAXRoleAttribute) as? String == "AXMenu" {
+                    for c in ax(now, kAXChildrenAttribute) as? [AXUIElement] ?? [] where ax(c, kAXTitleAttribute) as? String == name {
+                        var a = CGPoint.zero, b = CGSize.zero
+                        if let p = ax(c, kAXPositionAttribute), let s = ax(c, kAXSizeAttribute) { AXValueGetValue(p as! AXValue, .cgPoint, &a); AXValueGetValue(s as! AXValue, .cgSize, &b) }
+                        if b.height > 4 { return CGPoint(x: a.x + b.width / 2, y: a.y + b.height / 2) }
+                    }
+                    break
+                }
+                e = ax(now, kAXParentAttribute).map { $0 as! AXUIElement }
+            }
+        }
+    }
+    return nil
+}
+print("アイコン", icon as Any)
+guard let icon else { print("NG メニューバーのアイコンが見つからない"); app.terminate(); exit(1) }
+let side = CGFloat(52), cell = CGSize(width: 104, height: 112)
+let desk = windows().map(rect).first { $0.width >= screen.width }!
+var top: CGFloat = 0; do { let v = NSScreen.screens[0]; top = v.frame.maxY - v.visibleFrame.maxY + 6 }
+func at(_ c: Int, _ r: Int, open: Bool) -> CGPoint { CGPoint(x: desk.maxX - side - (CGFloat(c) + 0.5) * cell.width - (open ? 308 : 0), y: desk.minY + top + (CGFloat(r) + 0.4) * cell.height) }
+let first = named(1, 0, 0)
+
+click(CGPoint(x: at(1, 1, open: false).x - 48, y: at(1, 1, open: false).y)); shot("click-margin")
+drag(at(0, 0, open: false), at(5, 2, open: false)); shot("dragged")
+check("アイコンを空いたマスへ動かす", place(first) == [1, 5, 2], "\(first) \(place(first))")
+right(at(5, 2, open: false)); shot("icon-menu"); key(53)
+// メニューが残っていると、次に押した分は「メニューを閉じる」に使われて、ドラッグにならない
+func menuIsOpen() -> Bool { windows().contains { ($0[kCGWindowLayer as String] as? Int ?? 0) == 101 && rect($0).width < 400 } }
+do { let end = Date.now.addingTimeInterval(3); while menuIsOpen(), Date.now < end { pause(0.1) } }
+check("Escで右クリックメニューが閉じる", !menuIsOpen())
+// パネルを閉じたまま、ドラッグ中に上へ出る一覧に落とす
+func carry(_ a: CGPoint, _ b: CGPoint, wait: Double, _ name: String, then c: CGPoint? = nil) {
+    mouse(.mouseMoved, a); mouse(.leftMouseDown, a)
+    func go(_ p: CGPoint, _ q: CGPoint) { for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)) } }
+    go(a, CGPoint(x: a.x + 40, y: a.y + 40)); pause(0.5)
+    print("ドラッグ開始", name, "一覧が出ている", windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+    let via = CGPoint(x: b.x, y: b.y + 320); go(CGPoint(x: a.x + 40, y: a.y + 40), via); go(via, b)
+    let n = Int(wait / 0.05); for i in 0..<n { mouse(.leftMouseDragged, CGPoint(x: b.x + Double(i % 2), y: b.y)); pause(0.05) }
+    if wait > 0.65 { shot(name) } // 撮影に時間がかかり、短い方は「待った」ことになってしまう
+    if let c { go(b, c); pause(0.3) }; mouse(.leftMouseUp, c ?? b); pause(1)
+}
+let chip2 = CGPoint(x: screen.width / 2 + 188, y: top - 6 + 25)
+let third = named(1, 1, 0), fourth = named(1, 1, 1)
+carry(at(1, 0, open: false), chip2, wait: 0.1, "strip")
+check("上の一覧に落とす", item(third)?.0 == 2 && board()["current"] as? Int == 1, "\(third) \(place(third)) \(state())")
+carry(at(1, 1, open: false), chip2, wait: 0.9, "strip-wait", then: at(8, 3, open: false))
+check("上の一覧で待つとページが開く", place(fourth) == [2, 8, 3] && board()["current"] as? Int == 2, "\(place(fourth)) \(state())")
+shot("strip-after"); check("終わったら一覧と矢印を片付ける", windows().count <= 2, "\(windows().map(rect))")
+key(0); click(CGPoint(x: trayRect().minX + 14, y: 15))
+print(state())
+click(CGPoint(x: trayRect().midX, y: 15)); pause(0.6); shot("panel")
+let all = windows().map(rect); print(all)
+let panel = all.first { $0.maxX > screen.maxX - 5 && $0.width > 300 && $0.width < 400 }
+check("パネルが出る", panel != nil)
+if let panel {
+    func row(_ n: Int) -> CGPoint { CGPoint(x: panel.maxX - 200, y: panel.minY + 8 + 50 + 1 + 8 + 29 + CGFloat(n) * 60) }
+    drag(at(5, 2, open: true), row(2)); shot("to-page"); check("パネルのページへ移す", item(first)?.0 == 2, "\(item(first)?.0 ?? -1)")
+    let next = CGPoint(x: panel.maxX - 300 - 8 - 26, y: panel.midY); click(next); shot("next")
+    check("右の矢印", board()["current"] as? Int == 2, state())
+    click(CGPoint(x: 24, y: panel.midY)); check("左の矢印", board()["current"] as? Int == 1, state())
+    let second = named(1, 0, 1)
+    // 矢印の上で待ってページを替え、そのままデスクトップの真ん中に置く
+    let a = at(0, 1, open: true), b = CGPoint(x: next.x, y: next.y), c = at(6, 3, open: true)
+    mouse(.mouseMoved, a); mouse(.leftMouseDown, a)
+    for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
+    // ページが替わったらすぐ離れる（2ページ分進まないように）。替わらなければ2秒であきらめる
+    let held = Date.now; var k = 0.0
+    while board()["current"] as? Int == 1, Date.now.timeIntervalSince(held) < 2 { mouse(.leftMouseDragged, CGPoint(x: b.x + k, y: b.y)); k = 1 - k; pause(0.05) }
+    print("矢印の上で待った時間", Date.now.timeIntervalSince(held))
+    // ここで撮影すると時間がかかり、2ページ分進んでしまう
+    for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: b.x + (c.x - b.x) * t, y: b.y + (c.y - b.y) * t)) }
+    pause(0.3); mouse(.leftMouseUp, c); pause(1); shot("dropped")
+    check("矢印の上で待ってページをまたぐ", place(second) == [2, 6, 3], "\(place(second)) \(state())")
+    let total = pages().count
+    click(CGPoint(x: panel.maxX - 8 - 8 - 34 * 3 - 15, y: panel.minY + 8 + 25)); shot("add")
+    check("ページを追加", pages().count == total + 1, state())
+    for k: CGKeyCode in [5, 0, 46, 14] { key(k) }; key(36); shot("named"); print(state())
+    check("名前を付ける", (pages().last?["name"] as? String)?.lowercased() == "game")
+    // 設定とレビュー
+    let head = panel.minY + 8 + 25, back = CGPoint(x: panel.maxX - 308 + 22, y: head)
+    click(CGPoint(x: panel.maxX - 16 - 34 - 15, y: head)); pause(0.6); shot("settings")
+    click(back); pause(0.6)
+    click(CGPoint(x: panel.maxX - 16 - 34 * 2 - 15, y: head)); pause(0.6); shot("review")
+    if let star = find("星4つ") { click(star) } else { check("星が見つかる", false) }
+    if let box = find("コメント（任意）") { click(box); for k: CGKeyCode in [0, 11, 123] { key(k) } } else { check("コメント欄が見つかる", false) }
+    let kept = board()["current"] as? Int
+    pause(0.3); shot("review-filled"); check("コメント欄の矢印キーではページが替わらない", kept == pages().count - 1, state())
+    if let send = find("送信") { click(send) } else { check("送信が見つかる", false) }
+    pause(2); shot("review-sent")
+    let sent = (try? String(contentsOfFile: out + "/review.txt", encoding: .utf8)) ?? ""
+    check("レビューの中身", sent.contains("\"stars\":4") && sent.contains("\"Mac\"") && sent.contains("DesktopPager"), sent)
+    let bar0: CGPoint? = CGPoint(x: 0, y: panel.maxY - 29), power: CGPoint? = CGPoint(x: 0, y: panel.maxY - 89)
+    let knob = CGPoint(x: panel.maxX - 46, y: 0)
+    if let bar0 {
+        click(CGPoint(x: knob.x, y: bar0.y)); shot("bar")
+        let from = CGPoint(x: (screen.width - 308) / 2, y: panel.maxY - 14 - 19), was = board()["current"] as? Int
+        drag(CGPoint(x: from.x, y: from.y), CGPoint(x: 500, y: 400)); shot("bar-moved")
+        check("バーを動かしてもページは替わらない", board()["current"] as? Int == was, state())
+        let place = sh("defaults read io.github.mariok0413-lang.DesktopPager barPlace"); check("バーの場所を覚える", place.contains("0."), place.replacingOccurrences(of: "\n", with: " "))
+    } else { check("バーのスイッチ", false) }
+    // テーマ：選ぶたびに、設定・一覧・レビューの見た目と、面の明るさを確かめる
+    func tone(_ n: String) -> [Int] {
+        shot(n)
+        guard let r = NSBitmapImageRep(data: (try? Data(contentsOf: URL(filePath: "\(out)/\(String(format: "%02d", shots))-\(n).png"))) ?? Data()) else { return [0, 0, 0] }
+        let k = CGFloat(r.pixelsWide) / screen.width, c = r.colorAt(x: Int((panel.maxX - 170) * k), y: Int(head * k))
+        return c.map { [$0.redComponent, $0.greenComponent, $0.blueComponent].map { Int($0 * 255) } } ?? [0, 0, 0]
+    }
+    for _ in 0..<9 where board()["current"] as? Int != 1 { click(CGPoint(x: 24, y: panel.midY)) }
+    for (name, key) in [("ライト", "light"), ("ダーク", "dark"), ("ハイコントラスト", "contrast"), ("システムに合わせる", "system")] {
+        click(CGPoint(x: panel.maxX - 16 - 34 - 15, y: head)); pause(0.6)
+        let box = find("テーマ") ?? CGPoint(x: panel.maxX - 105, y: head + 186)
+        click(box); pause(0.5); if key == "contrast" { shot("theme-menu") }
+        if let p = find(name) { click(p) } else { print("  キーで選ぶ"); for _ in 0..<(key == "system" ? 3 : 1) { self_key(key == "system" ? 126 : 125) }; self_key(36) }; pause(0.8); let c = tone("theme-\(key)-settings")
+        let saved = sh("defaults read io.github.mariok0413-lang.DesktopPager theme"), isRight = key == "light" ? c.min()! > 170 : key == "dark" ? c.max()! < 110 : key == "contrast" ? zip(c, [23, 25, 28]).allSatisfy { abs($0 - $1) < 10 } : true
+        check("テーマ：\(name)", saved.contains(key) && isRight, "\(saved) \(c)")
+        click(back); pause(0.6); shot("theme-\(key)-pages")
+        if key == "system" { break }
+        if let edit = find("編集") { click(edit); pause(0.5); shot("theme-\(key)-edit"); if let no = find("キャンセル") { click(no) } } else { check("編集が見つかる", false) }
+        click(CGPoint(x: panel.maxX - 16 - 34 * 2 - 15, y: head)); pause(0.6)
+        if let star = find("星3つ") { click(star) }; if let kind = find("不具合") ?? find("要望") { click(kind) }
+        shot("theme-\(key)-review"); click(back); pause(0.6)
+        if key != "dark", let f = pages()[board()["current"] as? Int ?? 0]["items"] as? [[String: Any]], let one = f.first, let cell = one["cell"] as? [String: Any] ?? Optional(one), let col = cell["column"] as? Int, let line = cell["row"] as? Int {
+            let from = at(col, line, open: true); carry(from, CGPoint(x: screen.width / 2, y: top - 6 + 25), wait: 0.9, "theme-\(key)-strip", then: from)
+        }
+    }
+    let py = power?.y ?? 0
+    click(CGPoint(x: knob.x, y: py)); pause(3); shot("off")
+    check("オフで本物に戻す", board()["isOn"] as? Bool == false && hidden() != "1", "\(state()) \(hidden())")
+    click(CGPoint(x: knob.x, y: py)); pause(1)
+    check("オンで隠す", board()["isOn"] as? Bool == true && hidden() == "1", hidden())
+    key(53); pause(0.6); check("Escで閉じる", !windows().map(rect).contains { $0.width > 300 && $0.width < 400 }); shot("closed")
+}
+var tray = trayRect()
+print("メニューバー", tray)
+let before = board()["current"] as? Int ?? -9, count = pages().count
+click(CGPoint(x: tray.minX + 14, y: 15)); check("メニューバーの ‹", board()["current"] as? Int == (before - 1 + count) % count, state()); shot("tray-prev")
+tray = trayRect()
+click(CGPoint(x: tray.maxX - 14, y: 15)); check("メニューバーの ›", board()["current"] as? Int == before, state())
+sh("echo x > \(root)/Desktop/new-file.txt"); pause(2); check("新しいファイルは開いているページへ", item("new-file.txt")?.0 == board()["current"] as? Int, state())
+sh("mv \(root)/Desktop/new-file.txt \(root)/Desktop/renamed.txt"); pause(2); check("名前が変わっても残る", item("renamed.txt") != nil && item("new-file.txt") == nil)
+right(CGPoint(x: trayRect().midX, y: 15)); shot("tray-menu"); key(53)
+// 壁紙のクリックでアプリを隠し、もう一度で戻す
+func running(_ id: String) -> NSRunningApplication? { NSRunningApplication.runningApplications(withBundleIdentifier: id).first }
+func onScreen(_ id: String) -> Bool {
+    guard let pid = running(id)?.processIdentifier else { return false }
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && rect($0).height > 60 }
+}
+let calc = "com.apple.calculator", finder = "com.apple.finder"
+sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3)
+let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
+check("（準備）アプリの窓が出ている", onScreen(calc) && onScreen(finder))
+click(empty); pause(1.5); shot("wallpaper-click"); check("壁紙のクリックでデスクトップが出る", !onScreen(calc) && !onScreen(finder)); check("本物のアイコンは出ない", hidden() == "1", hidden())
+click(empty); pause(1.5); shot("wallpaper-again"); check("もう一度のクリックで全部戻る", onScreen(calc) && onScreen(finder)); check("一番手前のアプリも戻る", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == calc, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+// 録画中の「スクリーンショット」のような、画面全体を覆う透明な窓があっても動くか
+if part == "2" {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let cover = NSPanel(contentRect: NSRect(origin: .zero, size: screen.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    cover.level = .init(24); cover.isOpaque = false; cover.backgroundColor = .clear; cover.ignoresMouseEvents = true; cover.isReleasedWhenClosed = false; cover.orderFrontRegardless(); RunLoop.main.run(until: .now + 0.5)
+    print("覆い", shown().contains { $0.layer == 24 && $0.frame.width >= screen.width && $0.frame.height >= screen.height })
+    click(empty); pause(1.5); check("透明な覆いがあっても隠れる", !onScreen(calc) && !onScreen(finder)); click(empty); pause(1.5); check("透明な覆いがあっても戻る", onScreen(calc) && onScreen(finder))
+    cover.orderOut(nil); RunLoop.main.run(until: .now + 0.3)
+}
+click(empty); pause(2.2); sh("open -a Calculator"); pause(1.5); check("ほかのアプリを開くと、全部戻る", onScreen(calc) && onScreen(finder)); click(empty); pause(1.5); check("その後のクリックでも隠れる", !onScreen(calc) && !onScreen(finder)); click(empty); pause(1.5)
+drag(empty, CGPoint(x: empty.x + 200, y: empty.y + 60)); check("囲んで選ぶ動きでは隠れない", onScreen(calc))
+right(empty); pause(0.5); shot("wallpaper-menu"); print("メニューの窓", windows().map { "\($0[kCGWindowLayer as String]!) \(rect($0))" })
+check("余白の右クリックでメニューが出る", menuIsOpen() && find("新規フォルダ") != nil && find("整頓順序") != nil && find("壁紙を変更…") != nil)
+click(CGPoint(x: empty.x - 200, y: empty.y)); pause(1); check("メニューを閉じるクリックでは隠れない", !menuIsOpen() && onScreen(calc))
+func deskChoose(_ title: String, at p: CGPoint) -> Bool { right(p); guard let q = find(title) else { shot("missing"); key(53); return false }; click(q); pause(1.5); return true }
+if part == "2" {
+    let first = at(6, 4, open: false); _ = onScreen(calc) ? (click(empty), pause(1.5)) : ((), ())
+    if deskChoose("新規フォルダ", at: first) {
+        shot("new-folder"); for k: CGKeyCode in [5, 0, 46, 14] { key(k) }; key(36); pause(2.5); shot("new-folder-named")
+        check("新規フォルダ", FileManager.default.fileExists(atPath: root + "/Desktop/game"), sh("ls \(root)/Desktop | grep -v sample")); check("右クリックした所に置く", place("game").suffix(2) == [6, 4], "\(place("game"))")
+    } else { check("新規フォルダの項目", false) }
+    let p = at(9, 5, open: false) // 作ったフォルダを避ける
+    let source = "/tmp/paste-me.txt"; sh("echo hello > \(source)"); NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([URL(filePath: source) as NSURL])
+    if deskChoose("項目をペースト", at: p) { pause(1); check("ペースト", FileManager.default.fileExists(atPath: root + "/Desktop/paste-me.txt")) } else { check("ペーストの項目", false) }
+    right(p); if let q = find("整頓順序") { mouse(.mouseMoved, q); pause(0.3); click(q); pause(0.8); shot("arrange-menu"); if let n = find("名前") { click(n); pause(1.5) } else { check("名前で整頓の項目", false); key(53); key(53) } }
+    let cur = board()["current"] as? Int ?? 0; let sorted = items(cur).sorted { a, b in let x = a["cell"] as! [String: Int], y = b["cell"] as! [String: Int]; return (x["column"]!, x["row"]!) < (y["column"]!, y["row"]!) }.map { $0["name"] as! String }
+    check("名前で整頓", sorted.count > 2 && sorted == sorted.sorted { $0.localizedStandardCompare($1) == .orderedAscending } && place(sorted[0]).suffix(2) == [0, 0], "\(sorted)"); shot("arranged")
+    let was = shown().filter { $0.name == "Finder" && $0.layer == 0 }.count
+    if deskChoose("情報を見る", at: p) { pause(1.5); shot("info"); check("情報を見る", shown().filter { $0.name == "Finder" && $0.layer == 0 }.count > was); sh("osascript -e 'tell application \"Finder\" to close information windows'") } else { check("情報の項目", false) }
+    if deskChoose("壁紙を変更…", at: p) { pause(4); shot("wallpaper-settings"); check("壁紙を変更", shown().contains { $0.layer == 0 && $0.name.contains("Settings") }); sh("pkill 'System Settings'"); pause(1) } else { check("壁紙の項目", false) }
+    NSRunningApplication.runningApplications(withBundleIdentifier: finder).first?.unhide(); sh("open -a Calculator"); pause(2)
+}
+typealias Box = (Double, Double, Double, Double)
+var many: [Box] = []; for i in 0..<9 { let d = Double(i); many.append((60 + d * 130, 70 + d * 45, 430 + d * 60, 300 + d * 45)) }
+let few: [Box] = [(300, 300, 420, 300)], mixed: [Box] = [(60, 80, 1500, 850), (900, 500, 420, 300), (200, 200, 700, 260), (1200, 90, 460, 800)]
+let tight: [(String, [Box])] = [("1枚だけ小さい", few), ("大小まちまち", mixed), ("たくさん", many)]
+for (n, (name, frames)) in tight.enumerated() where part == "2" {
+    sh("osascript -e 'tell application \"Finder\" to close windows'")
+    for f in frames { sh("osascript -e 'tell application \"Finder\"' -e 'set w to make new Finder window' -e 'set bounds of w to {\(Int(f.0)), \(Int(f.1)), \(Int(f.0 + f.2)), \(Int(f.1 + f.3))}' -e 'end tell'") }
+    sh("open -a Calculator"); pause(1.5); let before = order(); print("窓の並び", name, before)
+    guard mission() else { print("飛ばした", name, "この Mac ではミッションコントロールが開かない"); shot("mission-none"); break }
+    shot("mission-\(n)"); let list = appWindows().map(\.frame)
+    // 一番上の帯より下で、どの窓からも離れた所を全部集め、端・すき間・真ん中寄りの3か所を選ぶ
+    var spots: [CGPoint] = []; for y in stride(from: 150.0, to: Double(screen.height) - 110, by: 20) { for x in stride(from: 12.0, to: Double(screen.width) - 12, by: 20) { let q = CGPoint(x: x, y: y); if !list.contains(where: { $0.insetBy(dx: -14, dy: -30).contains(q) }) { spots.append(q) } } }
+    let middle = CGPoint(x: screen.midX, y: screen.midY), sorted = spots.sorted { hypot($0.x - middle.x, $0.y - middle.y) < hypot($1.x - middle.x, $1.y - middle.y) }
+    for (k, spot) in [sorted.first, sorted.last, sorted.isEmpty ? nil : sorted[sorted.count / 2]].enumerated() {
+        guard let spot else { continue }
+        if k > 0, !mission() { check("もう一度開ける", false); break }
+        click(spot); pause(1.8); check("余白\(k + 1)で元の画面に戻る：\(name)", !inMission() && order() == before, "\(spot) \(order())")
+        if k == 0 { shot("mission-\(n)-desk") }
+    }
+    // 余白をじかにクリックした時は、全部隠れて、もう一度で同じ重なりに戻る
+    var covers: [CGRect] = appWindows().map(\.frame); for w in shown() where w.name == "DesktopPager" && w.layer >= 0 && w.frame.width < 600 { covers.append(w.frame) }
+    var bare: CGPoint?
+    for y in stride(from: 120.0, to: Double(screen.height) - 130, by: 60) { for x in stride(from: 20.0, to: Double(screen.width) - 900, by: 60) where bare == nil { let q = CGPoint(x: x, y: y); if !covers.contains(where: { $0.insetBy(dx: -12, dy: -12).contains(q) }) { bare = q } } }
+    if let bare { click(bare); pause(1.8); check("壁紙で全部隠れる：\(name)", appWindows().isEmpty, "\(bare) \(order())"); click(bare); pause(1.8); check("重なりの順のまま戻る：\(name)", order() == before, "\(order())") } else { print("壁紙が見えない並び", name) }
+    if mission(), let w = appWindows().map(\.frame).last { click(CGPoint(x: w.midX, y: w.midY)); pause(1.8); check("並んだ窓を押した時は隠れない：\(name)", !inMission() && appWindows().count == before.count, "\(order())") }
+    if mission() { mouse(.mouseMoved, CGPoint(x: 400, y: 300)); click(CGPoint(x: 300, y: 50)); pause(1.2); let still = inMission(); if still { key(53); pause(1.2) }; check("上の帯を押した時は隠れない：\(name)", appWindows().count == before.count, "開いたまま=\(still)") }
+}
+sh("osascript -e 'tell application \"Finder\" to close windows'")
+sh("pkill Calculator"); click(CGPoint(x: trayRect().minX + 14, y: 15)); click(CGPoint(x: trayRect().maxX - 14, y: 15)); print(state())
+// 囲んでまとめて選ぶ。右の余白から左下へ、2列2段を囲む
+func press(_ a: CGPoint, _ path: [CGPoint], _ name: String? = nil) {
+    mouse(.mouseMoved, a); mouse(.leftMouseDown, a); var p = a
+    for q in path { for i in 1...16 { let t = Double(i) / 16; mouse(.leftMouseDragged, CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)) }; p = q }
+    if let name { shot(name) }; mouse(.leftMouseUp, p); pause(1)
+}
+func inCell(_ c: Int, _ r: Int) -> String { named(board()["current"] as? Int ?? 0, c, r) }
+func lasso() { press(CGPoint(x: desk.maxX - 20, y: desk.minY + top + 8), [at(1, 1, open: false)], "lasso") }
+if part == "1" {
+    let four = [inCell(0, 0), inCell(0, 1), inCell(1, 0), inCell(1, 1)]; print("囲む物", four)
+    lasso(); right(at(1, 1, open: false)); shot("lasso-menu"); check("4つまとめて選べる", find("選択項目（4項目）から新規フォルダ") != nil && find("圧縮") != nil); key(53)
+    press(at(1, 1, open: false), [at(10, 3, open: false)], "lasso-drag")
+    check("まとめて動かすと並びの形が残る", four.map { Array(place($0).suffix(2)) } == [[9, 2], [9, 3], [10, 2], [10, 3]], "\(four.map(place))"); shot("lasso-moved")
+    // 選んだままなので、もう一度つかんで上の一覧へ
+    let n = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 + (2 - (n - 1) / 2) * 188, y: top - 6 + 25)
+    press(at(10, 3, open: false), [CGPoint(x: chip.x, y: 400), chip], "lasso-strip"); check("まとめて別のページへ", four.allSatisfy { item($0)?.0 == 2 }, "\(four.map(place)) \(state())")
+    // ⌘を押しながら1つずつ
+    for (c, r) in [(2, 0), (3, 1)] { let q = at(c, r, open: false); for t: CGEventType in [.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: q, mouseButton: .left); e?.flags = .maskCommand; e?.setIntegerValueField(.mouseEventClickState, value: 1); e?.post(tap: .cghidEventTap); pause(0.1) } }
+    right(at(3, 1, open: false)); check("⌘クリックで足せる", find("選択項目（2項目）から新規フォルダ") != nil); key(53)
+    sh("open -a Calculator"); pause(2); click(empty); check("選択を外すクリックでは隠れない", onScreen(calc)); right(empty); shot("blank-menu-calc"); check("電卓を使っている時も余白の右クリック", menuIsOpen() && find("新規フォルダ") != nil); key(53); pause(0.5)
+}
+// 指で広げる・F11 と同じ「デスクトップを表示」
+typealias Dock = @convention(c) (CFString, Int32) -> Int32
+let dock = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: Dock.self)
+func spread() { _ = dock("com.apple.showdesktop.awake" as CFString, 0) }
+func covered() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) } }
+func ours() -> Double { windows().first { rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
+if part == "1" {
+    sh("open /Applications"); pause(1.5); sh("open -a Calculator"); pause(1.5)
+    for turn in 1...2 {
+        let t = Date.now; spread(); var gone = 0.0, back = 0.0, low = 1.0
+        while Date.now.timeIntervalSince(t) < 2.5 { let c = covered(); if !c, gone == 0 { gone = Date.now.timeIntervalSince(t) }; if c, gone > 0, back == 0 { back = Date.now.timeIntervalSince(t) }; low = min(low, ours()); pause(0.01) }
+        print("覆いが消えた", gone, "戻った", back, "自前の濃さ", low); shot("spread-\(turn)")
+        let out = !onScreen(calc) && !onScreen(finder)
+        check(turn == 1 ? "広げると、自前のアイコンのままデスクトップが出る" : "もう一度で全部戻る", covered() && low == 1 && out == (turn == 1), "隠れている=\(out) \(order())")
+    }
+    spread(); pause(2); let cur = board()["current"] as? Int ?? 0; click(CGPoint(x: trayRect().maxX - 14, y: 15)); check("広げている間もページを替えられる", board()["current"] as? Int == cur + 1 && !onScreen(calc), state()); click(CGPoint(x: trayRect().minX + 14, y: 15))
+    right(empty); check("広げている間も余白の右クリック", menuIsOpen()); key(53); pause(0.4); click(empty); pause(1.5); check("広げた後、壁紙のクリックで戻る", onScreen(calc) && onScreen(finder), "\(order())")
+    // 全画面のアプリでは、何もしない
+    sh("osascript -e 'tell application \"System Events\" to tell process \"Finder\" to set value of attribute \"AXFullScreen\" of window 1 to true'"); pause(4); shot("fullscreen"); let full = order(); print("全画面", full, shown().filter { $0.name == "WindowManager" }.map { "\($0.layer)" }); pause(3)
+    check("全画面のアプリをじゃましない", order() == full && !full.isEmpty, "\(order())")
+    sh("osascript -e 'tell application \"System Events\" to tell process \"Finder\" to set value of attribute \"AXFullScreen\" of window 1 to false'"); pause(3)
+}
+// 最初のページは、本物のデスクトップ
+if part == "1" {
+    sh("osascript -e 'tell application \"Finder\" to close windows'"); sh("pkill Calculator"); pause(1)
+    func realSpot(_ n: String) -> CGPoint? { let v = sh("osascript -e 'tell application \"Finder\" to get desktop position of item \"\(n)\" of desktop'").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }; return v.count == 2 ? CGPoint(x: v[0], y: v[1]) : nil }
+    func finderMenu() -> Bool { shown().contains { $0.name == "Finder" && $0.layer == 101 } }
+    while board()["current"] as? Int != 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)) }; pause(1.5); shot("home")
+    check("最初のページで本物が出る", hidden() != "1" && !covered(), hidden())
+    right(empty); pause(0.5); shot("home-menu"); check("最初のページの右クリックは Finder のメニュー", finderMenu()); key(53); pause(0.5)
+    press(CGPoint(x: empty.x, y: empty.y), [CGPoint(x: empty.x + 200, y: empty.y + 50)]); check("最初のページで囲んでも一覧は出ない", !windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+    let n = "sample file 60.txt"; if let p = realSpot(n) {
+        print("本物の場所", n, p); let c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 + (2 - (c - 1) / 2) * 188, y: top - 6 + 25)
+        press(p, [CGPoint(x: p.x - 60, y: p.y + 20), CGPoint(x: chip.x, y: 420), chip], "home-strip"); check("本物のアイコンを別のページへ", item(n)?.0 == 2, "\(place(n)) \(state())"); pause(0.6)
+        check("終わったら一覧を片付ける", !windows().contains { rect($0).width >= screen.width && rect($0).height < 100 })
+    } else { check("本物のアイコンの場所", false) }
+    for turn in 0..<2 { let t = Date.now; mouse(.mouseMoved, CGPoint(x: trayRect().maxX - 14, y: 15)); mouse(.leftMouseDown, CGPoint(x: trayRect().maxX - 14, y: 15)); var on = 0.0; while Date.now.timeIntervalSince(t) < 2 { if on == 0, covered() { on = Date.now.timeIntervalSince(t) }; pause(0.01) }; mouse(.leftMouseUp, CGPoint(x: trayRect().maxX - 14, y: 15)); print("本物が隠れるまで", on); check("2ページ目へ替えると本物が隠れる", on > 0 && board()["current"] as? Int == 1, state()); if turn == 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) } }
+    let m = inCell(2, 1), c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 - (c - 1) / 2 * 188, y: top - 6 + 25)
+    carry(at(2, 1, open: false), chip, wait: 1.2, "to-home", then: CGPoint(x: 500, y: 700)); pause(1); shot("to-home-after"); check("最初のページへ戻す", item(m)?.0 == 0 && board()["current"] as? Int == 0 && files0(m), "\(m) \(place(m))")
+    click(CGPoint(x: trayRect().maxX - 14, y: 15)); sh("open -a Calculator"); pause(1.5)
+}
+func files0(_ n: String) -> Bool { FileManager.default.fileExists(atPath: root + "/Desktop/" + n) }
+sh("pkill Calculator"); sh("osascript -e 'tell application \"Finder\" to close windows'")
+// アイコンの右クリックメニュー
+let now = board()["current"] as? Int ?? 0, target = named(now, 0, 0), spot = at(0, 0, open: false); sh("osascript -e 'tell application \"Finder\" to close windows'")
+func choose(_ title: String) -> Bool { right(spot); guard let p = find(title) else { shot("missing"); key(53); return false }; click(p); pause(1.5); return true }
+func exists(_ n: String) -> Bool { FileManager.default.fileExists(atPath: "\(root)/Desktop/\(n)") }
+func files() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []) }
+var was = files()
+if part == "2" {
+print("対象", target); right(spot); shot("icon-menu-full"); key(53)
+was = files(); if choose("複製") { check("複製", files().subtracting(was).count == 1, "\(files().subtracting(was))") } else { check("複製の項目", false) }
+was = files(); if choose("エイリアスを作成") { check("エイリアス", files().subtracting(was).count == 1, "\(files().subtracting(was))") } else { check("エイリアスの項目", false) }
+was = files(); if choose("“\(target)”を圧縮") { check("圧縮", exists(target + ".zip"), "\(files().subtracting(was))") } else { check("圧縮の項目", false) }
+if choose("コピー") { check("コピー", (NSPasteboard.general.readObjects(forClasses: [NSURL.self]) as? [URL])?.first?.lastPathComponent == target) } else { check("コピーの項目", false) }
+if choose("クイックルック") { shot("quicklook"); key(53) } else { check("クイックルックの項目", false) }
+let spotCell = place(target)
+if choose("名称変更") { shot("rename"); for k: CGKeyCode in [5, 0, 46, 14] { key(k); print("  入力欄", (ax(AXUIElementCreateApplication(app.processIdentifier), kAXFocusedUIElementAttribute).flatMap { ax($0 as! AXUIElement, kAXValueAttribute) } as? String) ?? "なし") }; key(36); pause(1.5); if exists(target) { sh("sample \(app.processIdentifier) 1 -file \(out)/stuck.txt"); for w in windows() { print("  窓", w[kCGWindowLayer as String]!, rect(w)) } }; check("名前を変更", !exists(target) && files().contains { $0.lowercased() == "game.txt" }, "\(files().filter { $0.lowercased().contains("game") })"); check("変更しても同じ場所", files().first { $0.lowercased() == "game.txt" }.map { place($0) == spotCell } ?? false) } else { check("名前を変更の項目", false) }
+let renamed = files().first { $0.lowercased() == "game.txt" } ?? target
+if choose("ゴミ箱に入れる") { check("ゴミ箱", !exists(renamed) && FileManager.default.fileExists(atPath: NSHomeDirectory() + "/.Trash/" + renamed)) } else { check("ゴミ箱の項目", false) }
+}
+// 隠している最中に終了したら、アプリも本物のアイコンも戻る
+sh("open -a Calculator"); pause(3); click(CGPoint(x: 20, y: screen.height * 0.5)); pause(1.5); let hid = !onScreen(calc); NSRunningApplication(processIdentifier: app.processIdentifier)?.terminate(); pause(3)
+check("終了すると、隠したアプリと設定が戻る", hid && onScreen(calc) && hidden() != "1" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", "\(hid) \(hidden())")
+let app2 = Process(); app2.executableURL = app.executableURL; app2.environment = app.environment; app2.arguments = app.arguments; try! app2.run(); pause(6)
+kill(app2.processIdentifier, SIGKILL); pause(6); shot("killed"); check("急に落ちても本物に戻る", hidden() != "1", hidden())
+print("だめだった数", failed); exit(failed == 0 ? 0 : 1)

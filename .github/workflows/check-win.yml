@@ -1,0 +1,50 @@
+name: 操作の確認（Windows）
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drive:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: 組み立て
+        shell: bash
+        run: |
+          mkdir -p shots
+          (cd windows/Tests && dotnet test --nologo > ../../shots/test.txt 2>&1; tail -25 ../../shots/test.txt) &
+          dotnet build windows/DesktopPager.csproj -c Release -p:DefineConstants=REVIEW_TEST -o out --nologo > shots/build.txt 2>&1 || { grep -E "error" shots/build.txt | sort -u | cut -c1-260 | tee shots/log.txt; wait; exit 1; }
+          wait
+      - name: 動かす
+        timeout-minutes: 9
+        shell: pwsh
+        run: |
+          $desk = [Environment]::GetFolderPath('Desktop'); 1..55 | % { Set-Content "$desk\sample file $_.txt" x }
+          Start-Process python -ArgumentList '.github/check/review-server.py', "$PWD\shots\review.txt" -WindowStyle Hidden
+          .\.github\check\drive.ps1 -Out "$PWD\shots" -Exe "$PWD\out\DesktopPager.exe" -Root $desk *>&1 | Tee-Object shots\log.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: check-win, path: shots, retention-days: 3 }
+
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: インストーラーを作る
+        shell: bash
+        run: |
+          mkdir -p shots
+          O="-c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none --nologo"
+          (dotnet publish windows/DesktopPager.csproj $O -o publish-app && dotnet publish windows/setup/DesktopPagerSetup.csproj $O -o publish-setup) > shots/build.txt 2>&1 || { grep error shots/build.txt | sort -u | cut -c1-260 | tee ../shots/log.txt; exit 1; }
+      - name: 入れる、更新、削除
+        shell: pwsh
+        timeout-minutes: 6
+        run: .\.github\check\install.ps1 -Setup "$PWD\publish-setup\DesktopPager-Setup.exe" -Version 0.1.0 -Out "$PWD\shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: check-install, path: shots, retention-days: 3 }
