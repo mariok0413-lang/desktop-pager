@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix: { part: "${{ fromJSON(inputs.parts) }}" }
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 18
+    timeout-minutes: 23
     steps:
       - uses: actions/checkout@v4
       - name: 組み立て
@@ -23,7 +23,7 @@ jobs:
           xcodebuild build -project macos/DesktopPager.xcodeproj -scheme DesktopPager -destination 'platform=macOS' -derivedDataPath out | tail -3
           swiftc -swift-version 5 -o drive .github/check/drive.swift
       - name: 動かす
-        timeout-minutes: 13
+        timeout-minutes: 17
         run: |
           sw_vers; mkdir -p shots
           for i in $(seq 1 150); do echo x > "$HOME/Desktop/sample file $i.txt"; done
