@@ -74,9 +74,10 @@ do {
     try! JSONSerialization.data(withJSONObject: ["pages": [page("デスクトップ", 0, 55...150), page("ページ 2", 1, 1...40), page("ページ 3", 2, 41...54)], "current": 1, "isOn": true]).write(to: URL(filePath: root + "/pages.json"))
 }
 let mode = CommandLine.arguments.last ?? ""
-typealias Dock = @convention(c) (CFString, Int32) -> Int32
-let dock = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: Dock.self)
-func spread() { _ = dock("com.apple.showdesktop.awake" as CFString, 0) }
+func spread() {
+    let setup = NSWorkspace.OpenConfiguration(); setup.arguments = ["1"]; setup.activates = false; setup.createsNewApplicationInstance = true
+    NSWorkspace.shared.openApplication(at: URL(filePath: "/System/Applications/Mission Control.app"), configuration: setup)
+}
 func paper(_ white: Double) {
     let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSGradient(starting: NSColor(white: white - 0.1, alpha: 1), ending: NSColor(white: white + 0.1, alpha: 1))!.draw(in: NSRect(x: 0, y: 0, width: 1920, height: 1080), angle: 0); NSGraphicsContext.current = nil
@@ -100,7 +101,7 @@ if ["2", "6"].contains(mode) { doublePaper(); pause(2) }
 if mode == "7" { do { try NSWorkspace.shared.setDesktopImageURL(URL(filePath: "/System/Library/CoreServices/DefaultDesktop.heic"), for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3) }
 print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
 let app = Process(); app.executableURL = URL(filePath: exe)
-app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
+app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"].merging(mode == "10" ? ["DESKTOPPAGER_BROKEN_SHOW": "1"] : [:]) { $1 }) { $1 }
 // 動作ログは、3番では切ったまま（最初の設定）、ほかではオンにして調べる
 app.arguments = ["--quiet"] + (mode == "3" ? [] : ["-actionLog", "YES"])
 func checkLog() {
@@ -186,7 +187,7 @@ if ["8", "9"].contains(mode) {
         // 最初のページから移った時に、敷かれるまでの時間
         if old == 0 { let from = Date.now; while page() == 0, Date.now.timeIntervalSince(from) < 0.8 { usleep(10_000) }; if page() != 0 { let t = Date.now; while !hides(), Date.now.timeIntervalSince(t) < 2 { usleep(10_000) }; slow = max(slow, Date.now.timeIntervalSince(t)) } }
         for _ in 0..<10 { if page() != 0 { looks += 1; if !hides(), page() != 0 { slips.append(trail.suffix(3).joined(separator: "→")) } }; pause(0.1) }
-        if page() != 0, hasFrame(), !inMission(), !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); if d > 0.03 { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
+        if page() != 0, hasFrame(), !inMission(), !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); pause(0.3); if d > 0.03, !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
     }
     print("操作", trail.count, trail.joined(separator: " ")); print("敷かれるまで最長", slow)
     check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); check("ページを替えてすぐ敷かれる", slow < 0.15, "\(slow)")
@@ -295,7 +296,7 @@ if ["5", "6"].contains(mode) {
     checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 壁紙の最初のクリックだけを、短く試す
-if CommandLine.arguments.last == "3" {
+if ["3", "10"].contains(mode) {
     let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
     func front() { sh("open -a Calculator"); pause(3) }
     func both(_ name: String) { click(wall); check("\(name)：壁紙のクリックで隠れる", until(4) { !onScreen(calc) }); pause(0.5); click(wall); check("\(name)：もう一度で戻る", until(4) { onScreen(calc) }); pause(1) }

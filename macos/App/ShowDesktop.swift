@@ -143,10 +143,10 @@ final class ShowDesktop {
     func toggle() {
         if isOut { return showAll() }
         let isNow = Self.isSystemOut(Self.windows())
-        if DeskPaper.shared.isLaid || wasOut || isNow {
+        if DeskPaper.shared.isLaid && !System.isBroken || wasOut || isNow {
             ActionLog.write("デスクトップを表示：Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
             // 出ている時に押して、もう閉じていれば、何もしない
-            if wasOut == isNow { System.showDesktop() }
+            if wasOut == isNow { System.showDesktop(); if !wasOut { confirm() } }
             isLent = !wasOut
             if wasOut { giveBack() }
             return wasOut = false
@@ -155,10 +155,30 @@ final class ShowDesktop {
         hideAll()
     }
 
+    /// Mac の機能で出なかった時に、何も起きないままにしない。この後は、アプリを隠す方法に替える
+    private func confirm() {
+        let before = Self.seen()
+        guard !before.isEmpty else { return } // ウインドウがないと、出たかどうかを見分けられない
+        Task {
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !isOut, isLent, !Self.isSystemOut(Self.windows()), Self.seen() == before else { return }
+            ActionLog.write("デスクトップを表示：Mac の機能で出なかったので、アプリを隠して出す")
+            System.isBroken = true
+            isLent = false
+            hideAll()
+        }
+    }
+
+    /// 画面に見えているウインドウ。「デスクトップを表示」で端によけられた物は数えない
+    private static func seen() -> Set<CGWindowID> {
+        let main = NSScreen.screens.first?.frame.maxY ?? 0, screens = NSScreen.screens.map { CGRect(x: $0.frame.minX, y: main - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height) }
+        return Set(windows().filter { w in w.layer == 0 && w.pid != ProcessInfo.processInfo.processIdentifier && screens.contains { let r = $0.intersection(w.frame); return r.width > 100 && r.height > 100 } }.map(\.id))
+    }
+
     /// アプリを終える時は、壁紙のクリックで出してあったデスクトップも閉じる
     func finish() {
         showAll()
-        if isLent, Self.isSystemOut(Self.windows()) { System.showDesktop() }
+        if isLent, Self.isSystemOut(Self.windows()) { System.showDesktop(waits: true) }
     }
 
     /// デスクトップを閉じた後に、前に使っていたアプリでそのままキー操作ができるようにする
@@ -308,9 +328,27 @@ final class ShowDesktop {
     }
 }
 
-/// Mac の「デスクトップを表示」を出す・閉じる。キーの F11 と同じ
+/// Mac の「デスクトップを表示」を出す・閉じる。公開されていない機能は使わず、Mac に入っている Mission Control.app を開いて頼む
+@MainActor
 private enum System {
-    private typealias Send = @convention(c) (CFString, Int32) -> Int32
-    private static let send = dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification").map { unsafeBitCast($0, to: Send.self) }
-    static func showDesktop() { _ = send?("com.apple.showdesktop.awake" as CFString, 0) }
+    /// 頼んでも出なかった。次からはアプリを隠す方法を使う
+    static var isBroken = false
+    private static let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.exposelauncher")
+
+    /// waits は、アプリを終える時のように、頼み終わるまで待つか
+    static func showDesktop(waits: Bool = false) {
+        guard let app else { return isBroken = true }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["DESKTOPPAGER_BROKEN_SHOW"] != nil { return } // 確認用。Mac の機能が効かない時
+        #endif
+        let setup = NSWorkspace.OpenConfiguration()
+        setup.arguments = ["1"] // 1 は「デスクトップを表示」
+        setup.activates = false
+        setup.addsToRecentItems = false
+        // 前に開いた分がまだ終わっていないと、指定が届かない
+        setup.createsNewApplicationInstance = true
+        let done = DispatchSemaphore(value: 0)
+        NSWorkspace.shared.openApplication(at: app, configuration: setup) { @Sendable _, _ in done.signal() }
+        if waits { _ = done.wait(timeout: .now() + 1) }
+    }
 }
