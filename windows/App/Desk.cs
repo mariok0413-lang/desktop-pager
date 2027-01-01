@@ -346,6 +346,8 @@ internal sealed partial class Desk
             new("表示", Children: [new("大アイコン", () => Resize(96)), new("中アイコン", () => Resize(48)), new("小アイコン", () => Resize(32))]),
             new("並べ替え", Children: [new("名前", () => Arrange(SortKey.Name)), new("サイズ", () => Arrange(SortKey.Size)), new("項目の種類", () => Arrange(SortKey.Kind)), new("更新日時", () => Arrange(SortKey.Changed))]),
             new("最新の情報に更新", _model.ReloadSoon), new(null),
+            new("貼り付け", () => { _model.PlaceNext(cell, renames: false); Native.TellDesktop(Paste); }, Enabled: Native.HasFilesToPaste),
+            new("ショートカットの貼り付け", () => { _model.PlaceNext(cell, renames: false); ShellMenu.Do(_focus, [new(new("デスクトップ"), DesktopFolder.Mine, "", default)], "pastelink", false); }, Enabled: Native.HasFilesToPaste),
             new("元に戻す", () => Native.TellDesktop(Undo)), new("やり直し", Redo), new(null),
         ];
         void First() => _model.Go(0);
@@ -356,7 +358,12 @@ internal sealed partial class Desk
             new("最初のページで使える項目", Children: [new("アイコンの自動整列", First), new("アイコンを等間隔に整列", First), new("デスクトップ アイコンの表示", First)]),
         ];
         _isMenuOpen = true;
-        try { if (!ShellMenu.ShowFolder(_edge.IsOpen ? _edge.Window : _focus, DesktopFolder.Mine, top, bottom, verb => _model.PlaceNext(cell, renames: verb != "paste"))) Pop([.. top, .. bottom.Skip(1)]); }
+        try { if (!ShellMenu.ShowFolder(_edge.IsOpen ? _edge.Window : _focus, DesktopFolder.Mine, top, bottom, verb =>
+        {
+            if (verb is "properties") return false;
+            _model.PlaceNext(cell, renames: true);
+            return Make(verb);
+        })) Pop([.. top, .. bottom.Skip(1)]); }
         finally { _isMenuOpen = false; }
     }
 

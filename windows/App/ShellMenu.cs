@@ -21,9 +21,9 @@ internal static class ShellMenu
     }
 
     /// <summary>フォルダーの何もない所のメニュー（「貼り付け」「新規作成」など）。top と bottom の間に並べる。</summary>
-    public static bool ShowFolder(Window owner, string folder, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> bottom, Action<string> chosen) =>
+    public static bool ShowFolder(Window owner, string folder, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> bottom, Func<string, bool> chosen) =>
         Native.Item(folder) is { } item && item.BindToHandler(0, new("3981E226-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID, out var p) == 0
-        && Show(owner, p, top, bottom, 0, folder, verb => { chosen(verb); return false; });
+        && Show(owner, p, top, bottom, 0, folder, chosen);
 
     private static bool Show(Window owner, nint p, IReadOnlyList<Native.MenuItem> top, IReadOnlyList<Native.MenuItem> extra, uint flags, string? folder, Func<string, bool> handles)
     {
@@ -47,14 +47,18 @@ internal static class ShellMenu
             var run = Native.Menu(owner.Handle(), [.. top, .. extra], menu => shell.QueryContextMenu(menu, (uint)top.Count, First, Last, flags | more) >= 0, id => command = id);
             if (run is not null) { run(); return true; }
             if (command == 0) return true;
-            if (handles(Verb(shell, command - First))) return true;
+            var verb = Verb(shell, command - First);
+            var handled = handles(verb);
+            Note($"メニュー 番号={command - First} 動詞={verb} 自分で行う={handled}");
+            if (handled) return true;
             Native.GetCursorPos(out var at);
             var info = new CommandInfo
             {
                 Size = Marshal.SizeOf<CommandInfo>(), Mask = 0x4000 | 0x20000000, Owner = owner.Handle(), Verb = command - First, VerbW = command - First, Show = 1, Point = at,
                 DirectoryW = folder,
             };
-            shell.InvokeCommand(ref info);
+            var result = shell.InvokeCommand(ref info);
+            Note($"メニューの結果 {result:x}");
             return true;
         }
         finally { Win32Properties.RemoveWndProcHookCallback(owner, pass); }
@@ -80,6 +84,9 @@ internal static class ShellMenu
         }
         finally { Marshal.Release(p); Native.CloseMenu(menu); Marshal.FreeCoTaskMem(plain); Marshal.FreeCoTaskMem(wide); }
     }
+
+    [System.Diagnostics.Conditional("CHECK")]
+    private static void Note(string text) => Console.Error.WriteLine(text);
 
     private static string Verb(IContextMenu shell, int id)
     {

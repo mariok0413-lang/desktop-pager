@@ -275,6 +275,10 @@ internal static class Native
         }
     }
 
+    [DllImport("user32.dll")] private static extern bool IsClipboardFormatAvailable(uint format);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterClipboardFormat(string name);
+    public static bool HasFilesToPaste => IsClipboardFormatAvailable(15) || IsClipboardFormatAvailable(RegisterClipboardFormat("Shell IDList Array"));
+
     public static void CloseMenus(nint owner) => PostMessage(owner, 0x1F, 0, 0);
 
     /// <summary>本物のデスクトップの上で左ボタンが押された時に知らせる。クリックはそのままエクスプローラーへ届く。
