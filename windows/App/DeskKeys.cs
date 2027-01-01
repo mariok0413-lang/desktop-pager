@@ -44,6 +44,7 @@ internal sealed partial class Desk
             case (Key.X, KeyModifiers.Control): Do("cut"); break;
             case (Key.V, KeyModifiers.Control) or (Key.Insert, KeyModifiers.Shift): Native.TellDesktop(Paste); break;
             case (Key.Z, KeyModifiers.Control): Native.TellDesktop(Undo); break;
+            case (Key.Y, KeyModifiers.Control): Redo(); break;
             case (Key.D, KeyModifiers.Control) or (Key.Delete, KeyModifiers.None): Do("delete"); break;
             case (Key.Delete, KeyModifiers.Shift): Do("delete", shift: true); break;
             case (Key.Enter, KeyModifiers.Alt): Do("properties"); break;
@@ -59,6 +60,16 @@ internal sealed partial class Desk
             default: return false;
         }
         return true;
+    }
+
+    /// <summary>「やり直し」は外から頼めないので、少しの間だけ本物のデスクトップに入力を渡して、同じキーを押す。本物の方では何も選ばれていないので、ほかの動きはしない。</summary>
+    private async void Redo()
+    {
+        if (!Native.FocusDesktop()) return;
+        await Task.Delay(80);
+        Native.PressY();
+        await Task.Delay(250);
+        Focus();
     }
 
     private void Rename()

@@ -188,6 +188,16 @@ internal static class Native
         if (view != 0) PostMessage(view, 0x111, (nint)command, 0);
     }
 
+    [DllImport("user32.dll", EntryPoint = "keybd_event")] private static extern void KeyEvent(byte key, byte scan, uint flags, nuint extra);
+
+    public static bool FocusDesktop() => SetForegroundWindow(FindWindow("Progman", null));
+
+    /// <summary>Ctrl+Y。Ctrl がもう離されていることもあるので、両方押す。</summary>
+    public static void PressY()
+    {
+        KeyEvent(0x11, 0, 0, 0); KeyEvent(0x59, 0, 0, 0); KeyEvent(0x59, 0, 2, 0); KeyEvent(0x11, 0, 2, 0);
+    }
+
     [DllImport("user32.dll")] private static extern nint GetAncestor(nint h, uint kind);
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);

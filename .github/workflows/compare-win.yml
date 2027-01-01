@@ -2,6 +2,8 @@ name: 入れる前と後を比べる（Windows）
 
 on:
   workflow_dispatch:
+    inputs:
+      only: { description: "この名前の操作だけ", required: false, default: "" }
 
 permissions:
   contents: read
@@ -10,7 +12,7 @@ jobs:
   compare:
     strategy:
       fail-fast: false
-      matrix: { mode: [before, home, page] }
+      matrix: { mode: [before, home, page], part: [1, 2, 3] }
     runs-on: windows-latest
     timeout-minutes: 16
     steps:
@@ -21,7 +23,7 @@ jobs:
       - name: 操作する
         timeout-minutes: 11
         shell: pwsh
-        run: .\.github\check\compare.ps1 -Mode ${{ matrix.mode }} -Out "$PWD\shots" -Exe "$PWD\out\DesktopPager.exe" *>&1 | Tee-Object shots\${{ matrix.mode }}.txt
+        run: .\.github\check\compare.ps1 -Mode ${{ matrix.mode }} -Out "$PWD\shots" -Exe "$PWD\out\DesktopPager.exe" -Only "${{ inputs.only }}" -Part ${{ matrix.part }} -Parts 3 *>&1 | Tee-Object shots\${{ matrix.mode }}.txt
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "compare-${{ matrix.mode }}", path: shots, retention-days: 3 }
+        with: { name: "compare-${{ matrix.mode }}-${{ matrix.part }}", path: shots, retention-days: 3 }

@@ -130,12 +130,14 @@ if mode != "before" {
     try! p.run(); app = p; pause(6)
 }
 shot("start")
+// 「1/2」のように渡すと、その分だけを動かす（何台かで分けて、同時に進める）
+let part = (CommandLine.arguments.dropFirst(5).first ?? "1/1").split(separator: "/").compactMap { Int($0) }
 var result: [[String]] = []
-for (name, run) in tests where only.isEmpty || name.range(of: only, options: .regularExpression) != nil {
+for (n, (name, run)) in tests.enumerated() where n * part[1] / tests.count == part[0] - 1 && (only.isEmpty || name.range(of: only, options: .regularExpression) != nil) {
     if let app, !app.isRunning { print("アプリが落ちた：", name); break }
     reset(); let r = autoreleasepool { run() }; held = []
     print(name, "→", r); result.append([name, r])
     if r.contains("できない") { shot("ng") }
 }
-try! JSONSerialization.data(withJSONObject: result).write(to: URL(filePath: "\(out)/\(mode).json"))
+try! JSONSerialization.data(withJSONObject: result).write(to: URL(filePath: "\(out)/\(mode)-\(part[0]).json"))
 app?.terminate(); pause(1); exit(0)

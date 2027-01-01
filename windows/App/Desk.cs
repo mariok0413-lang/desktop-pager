@@ -273,6 +273,8 @@ internal sealed partial class Desk
     /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>
     private void Focus()
     {
+        // 押されたアイコンの方へキーの行き先が移るので、クリックの処理が終わってから引き取り直す
+        Dispatcher.UIThread.Post(() => { if (Native.GetForegroundWindow() == _focus.Handle()) (_focus.Content as Control)?.Focus(); }, DispatcherPriority.Input);
         if (Native.IsMine(Native.GetForegroundWindow())) return; // パネルを開いている間は、そのまま
         if (!_focus.IsVisible)
         {

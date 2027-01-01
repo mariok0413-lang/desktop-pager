@@ -1,6 +1,6 @@
 ﻿# 使い捨ての Windows の上で、デスクトップの操作を同じ手順で行い、結果を書き出す。
 # 「入れる前」「最初のページ」「2ページ目」の3つで動かし、表にして比べる。ファイルは全部作り物
-param([string]$Mode, [string]$Out, [string]$Exe)
+param([string]$Mode, [string]$Out, [string]$Exe, [string]$Only = '', [int]$Part = 1, [int]$Parts = 1)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 Add-Type -TypeDefinition @'
@@ -19,7 +19,7 @@ public static class M {
   public static uint Pid(int x,int y){uint p;GetWindowThreadProcessId(WindowFromPoint(new P{X=x,Y=y}),out p);return p;}
   public static void Move(int x,int y){SetCursorPos(x,y);mouse_event(1,1,0,0,UIntPtr.Zero);mouse_event(1,-1,0,0,UIntPtr.Zero);Thread.Sleep(20);}
   public static void Down(){mouse_event(2,0,0,0,UIntPtr.Zero);Thread.Sleep(40);} public static void Up(){mouse_event(4,0,0,0,UIntPtr.Zero);Thread.Sleep(40);}
-  public static void Click(int x,int y){Move(x,y);Thread.Sleep(80);Down();Up();} public static void Right(int x,int y){Move(x,y);Thread.Sleep(80);mouse_event(8,0,0,0,UIntPtr.Zero);Thread.Sleep(40);mouse_event(16,0,0,0,UIntPtr.Zero);}
+  public static void Click(int x,int y){Move(x,y);Thread.Sleep(80);Down();Up();} public static void Wheel(int d){mouse_event(0x800,0,0,unchecked((uint)d),UIntPtr.Zero);} public static void Right(int x,int y){Move(x,y);Thread.Sleep(80);mouse_event(8,0,0,0,UIntPtr.Zero);Thread.Sleep(40);mouse_event(16,0,0,0,UIntPtr.Zero);}
   public static void Glide(int a,int b,int c,int d,int n){for(int i=1;i<=n;i++)Move(a+(c-a)*i/n,b+(d-b)*i/n);}
   public static void Key(byte k){keybd_event(k,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,2,UIntPtr.Zero);}
   public static void Combo(byte[] mods, byte k){foreach(var m in mods)keybd_event(m,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,(k>=0x21&&k<=0x2E)?1u:0u,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,((k>=0x21&&k<=0x2E)?1u:0u)|2,UIntPtr.Zero);foreach(var m in mods)keybd_event(m,0,2,UIntPtr.Zero);Thread.Sleep(350);}
@@ -54,7 +54,7 @@ function Copied { [Windows.Forms.Clipboard]::Clear(); Key 0x43 $Ctrl; Rest .6; ,
 function There($p) { if ($p -notmatch '^C:') { $p = "$Desk\$p" }; Test-Path $p }
 function Folders { @((New-Object -ComObject Shell.Application).Windows() | ? { $_.LocationURL -or $_.LocationName }).Count }
 function CloseFolders { foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) { try { $w.Quit() } catch { } }; Rest .4 }
-function Menu { Rest 1.6; $i = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | ? { $_.Current.BoundingRectangle.Width -gt 60 -and !$_.Current.IsOffscreen } | % { $_.Current.Name } | ? { $_ }; @($i) -join '、' }
+function Menu { Rest 1.6; $i = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | % { $_.Current.Name } | ? { $_ -and $_ -notin 'System', 'File', 'Edit', 'View menu' } | select -Unique; @($i) -join '、' }
 function Right($p) { [M]::Right($p[0], $p[1]) }
 function Reset {
   Key 27; Key 27; CloseFolders; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -91,6 +91,12 @@ $tests = [ordered]@{
   'アイコンを動かす' = { Drag (Spot 'dog.txt') @(580, 300); $p = Spot 'dog.txt'; Yes ([Math]::Abs($p[0] - 580) -lt 110 -and [Math]::Abs($p[1] - 300) -lt 110) }
   'ウィンドウへドラッグ' = { Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 150; $w.Width = 560; $w.Height = 480; Rest .8; Shot 'window'; Drag (Spot 'apple.txt') @(880, 520) .8; Yes ((There "$Box\apple.txt") -and !(There 'apple.txt')) }
   'ウィンドウからドラッグ' = { Set-Content "$Box\inside.txt" x; Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 120; $w.Width = 560; $w.Height = 400; Rest .8; $e = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem))) | ? { $_.Current.Name -like 'inside*' } | select -First 1; if (!$e) { 'ファイルが見つからない' } else { $r = $e.Current.BoundingRectangle; Drag @([int]($r.X + 40), [int]($r.Y + $r.Height / 2)) @(500, 640) .8; Yes (There 'inside.txt') } }
+  'Ctrl+Yでやり直す' = { Click (Spot 'apple.txt'); Key 0x2E; Rest 1.5; Key 0x5A $Ctrl; Rest 2; $b = There 'apple.txt'; Key 0x59 $Ctrl; Rest 2; Yes ($b -and !(There 'apple.txt')) }
+  'Escで選択を外す' = { Click (Spot 'apple.txt'); $a = Copied; Key 27; Key 27; $b = Copied; Yes ($a.Count -eq 1 -and $b.Count -eq 0) }
+  'Ctrl+ホイールで大きさ' = { $a = Spot 'zebra.txt'; [M]::Move($blank[0], $blank[1]); Click $blank; [M]::Hold(0x11, $true); foreach ($i in 1..3) { [M]::Wheel(120); Rest .2 }; [M]::Hold(0x11, $false); Rest 1.5; Shot 'wheel'; $b = Spot 'zebra.txt'; $r = if ($Mode -eq 'page') { '写真で確認' } else { Yes ($a -and $b -and ([Math]::Abs($a[1] - $b[1]) + [Math]::Abs($a[0] - $b[0])) -gt 20) }; [M]::Hold(0x11, $true); foreach ($i in 1..3) { [M]::Wheel(-120); Rest .2 }; [M]::Hold(0x11, $false); Rest 1; $r }
+  'F5で最新の情報' = { Click $blank; Set-Content "$Desk\later.txt" x; Key 0x74; Rest 1.5; Yes ($null -ne (Spot 'later.txt')) }
+  'アプリの上へドラッグして開く' = { $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$Desk\Note.lnk"); $s.TargetPath = "$env:windir\System32\notepad.exe"; $s.Save(); Rest 2.5; $p = if ($Mode -eq 'page') { Spot 'Note.lnk' } else { Spot 'Note' }; Drag (Spot 'apple.txt') $p; Rest 2.5; $t = @(Get-Process notepad* -ErrorAction SilentlyContinue | % MainWindowTitle) -join '/'; Yes ($t -match 'apple' -and (There 'apple.txt')) }
+  'Win+Mですべて最小化' = { Start-Process notepad; Rest 2.5; $w0 = [M]::Front(); Key 0x4D 0x5B; Rest 1.5; Yes ([M]::Front() -ne $w0) }
   'Win+Dでデスクトップを表示' = { $p = Start-Process notepad -PassThru; Rest 2.5; $w0 = [M]::Front(); [M]::WinD(); Rest 2; $w1 = [M]::Front(); [M]::WinD(); Rest 2; $w2 = [M]::Front(); Yes ($w0 -ne $w1 -and $w0 -eq $w2) }
   'デスクトップでAlt+F4' = { Click $blank; Key 0x73 $Alt; Rest 2; Shot 'alt-f4'; $t = ($UA::RootElement.FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition) | % { $_.Current.Name }) -join '/'; Key 27; Rest .5; Yes ($t -match 'Shut Down') }
 }
@@ -102,9 +108,12 @@ if ($Mode -ne 'before') {
   $app = Start-Process $Exe '/autostart' -PassThru -RedirectStandardError "$Out\err.txt"; Rest 7
 }
 Shot 'start'; $result = @()
+$at = 0
 foreach ($name in $tests.Keys) {
+  # 何台かで分けて、同時に進める
+  if ([Math]::Floor($at++ * $Parts / $tests.Count) -ne $Part - 1 -or ($Only -and $name -notmatch $Only)) { continue }
   if ($app -and $app.HasExited) { "アプリが落ちた：$name"; Get-Content "$Out\err.txt" | select -First 15; break }
   try { Reset; $r = "$(& $tests[$name])" } catch { $r = "止まった：$_" } finally { [M]::Up(); [M]::Hold(0x11, $false) }
   "$name → $r"; $result += , @($name, $r); if ($r -match 'できない|止まった') { Shot 'ng' }
 }
-ConvertTo-Json @($result) -Depth 4 | Set-Content "$Out\$Mode.json"; if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }; exit 0
+ConvertTo-Json @($result) -Depth 4 | Set-Content "$Out\$Mode-$Part.json"; if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }; exit 0
