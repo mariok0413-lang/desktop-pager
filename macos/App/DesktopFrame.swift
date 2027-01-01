@@ -4,7 +4,7 @@ import QuartzCore
 /// デスクトップを出している間、画面の周りに付く薄い枠。Mac の「デスクトップを表示」と同じ見た目
 @MainActor
 final class DesktopFrame {
-    private static let width: CGFloat = 16, radius: CGFloat = 18, shade: CGFloat = 0.286
+    private static let width: CGFloat = 16, radius: CGFloat = 20, shade: CGFloat = 0.25
     private var windows: [(window: NSWindow, shape: CAShapeLayer)] = []
     private var closing: Task<Void, Never>?
     private(set) var isOn = false
@@ -72,7 +72,7 @@ final class DesktopFrame {
 
     private static func animate(_ shape: CAShapeLayer, on: Bool, size: CGSize, top: CGFloat) {
         let isStill = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        let full = path(size, inset: width, top: max(width, top)), none = path(size, inset: 0, top: 0)
+        let full = path(size, inset: width, top: max(width, top + 1)), none = path(size, inset: 0, top: 0)
         let now = shape.presentation() ?? shape, fade = CABasicAnimation(keyPath: "opacity"), grow = CABasicAnimation(keyPath: "path")
         (fade.fromValue, grow.fromValue) = (now.opacity, now.path)
         CATransaction.begin()

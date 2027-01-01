@@ -142,10 +142,11 @@ if CommandLine.arguments.last == "4" {
         do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
     }
     for (look, white) in [("light", 0.78), ("dark", 0.78), ("light", 0.3), ("dark", 0.3)] {
-        sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")'"); paper(white); pause(2.5)
+        // GitHub の画面では、明るいモードと灰色の壁紙の時にメニューバーが描かれず、押せない。暗い間にページを替えてから測る
+        func theme(_ dark: Bool) { sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)'"); pause(1.5) }
         var all: [[String: [Double]]] = []; let name = "\(look)・壁紙\(white)"
         for n in [0, 1] {
-            go(n); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
+            theme(true); paper(white); go(n); check("\(name)：ページ \(n)", board()["current"] as? Int == n); theme(look == "dark"); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
             click(wall); pause(1.2); let b = picture("\(name)-\(n)-out"); let p = profile(a, b); all.append(p)
             print("測定", name, n == 0 ? "本物" : "自前", "左", p["左"]![4], "角", p["左下の角"]![18...22], "枠の持ち主", shown().filter { $0.layer == 18 }.map(\.name))
             check("\(name)：枠の持ち主 \(n)", hasFrame() == (n == 1) && shown().contains { $0.layer == 18 && $0.name == (n == 0 ? "WindowManager" : "DesktopPager") })
@@ -153,7 +154,7 @@ if CommandLine.arguments.last == "4" {
         }
         for k in all[0].keys.sorted() { let gap = zip(all[0][k]!, all[1][k]!).map { abs($0 - $1) }; check("\(name)：枠が本物と同じ（\(k)）", gap.filter { $0 > 0.01 }.count <= (k.contains("角") ? 2 : 0), "違い \(gap.max()!) 深さ \(gap.firstIndex(of: gap.max()!)!)") }
     }
-    go(1)
+    sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to true'"); pause(1.5); go(1)
     // アプリの窓がある時
     let calc = "com.apple.calculator"; sh("open -a Calculator"); pause(3)
     click(wall); check("窓を隠して枠が出る", until(4) { !onScreen(calc) && hasFrame() }); pause(1); click(wall); check("戻ると枠が消える", until(4) { onScreen(calc) && !hasFrame() }); pause(1)
@@ -464,6 +465,8 @@ if part == "1" {
         press(p, [CGPoint(x: p.x - 60, y: p.y + 20), CGPoint(x: chip.x, y: 420), chip], "home-strip"); check("本物のアイコンを別のページへ", item(n)?.0 == 2, "\(place(n)) \(state())"); pause(0.6)
         check("終わったら一覧を片付ける", !windows().contains { isStrip($0) })
     } else { check("本物のアイコンの場所", false) }
+    // ドラッグ中に少し長く待つと、そのページが開く。次の試しは最初のページから始める
+    for _ in 0..<5 where board()["current"] as? Int != 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(0.8) }
     for turn in 0..<2 { let t = Date.now; mouse(.mouseMoved, CGPoint(x: trayRect().maxX - 14, y: 15)); mouse(.leftMouseDown, CGPoint(x: trayRect().maxX - 14, y: 15)); var on = 0.0; while Date.now.timeIntervalSince(t) < 2 { if on == 0, covered() { on = Date.now.timeIntervalSince(t) }; pause(0.01) }; mouse(.leftMouseUp, CGPoint(x: trayRect().maxX - 14, y: 15)); print("本物が隠れるまで", on); check("2ページ目へ替えると本物が隠れる", on > 0 && board()["current"] as? Int == 1, state()); if turn == 0 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) } }
     let m = inCell(2, 1), c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 - (c - 1) / 2 * 188, y: top - 6 + 25)
     carry(at(2, 1, open: false), chip, wait: 1.2, "to-home", then: CGPoint(x: 500, y: 700)); pause(1); shot("to-home-after"); check("最初のページへ戻す", item(m)?.0 == 0 && board()["current"] as? Int == 0 && files0(m), "\(m) \(place(m))")
