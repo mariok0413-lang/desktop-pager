@@ -33,14 +33,15 @@ $Desk = [Environment]::GetFolderPath('Desktop'); $Box = 'C:\box'; $store = "$env
 $n = 0; function Shot($name) { $script:n++; $m = New-Object Drawing.Bitmap $Scr.Width, $Scr.Height; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen(0, 0, 0, 0, $m.Size); $m.Save(('{0}\{1}-{2:00}-{3}.png' -f $Out, $Mode, $script:n, $name)); $g.Dispose(); $m.Dispose() }
 function Rest($s) { Start-Sleep -Milliseconds ($s * 1000) }
 function Yes($b) { if ($b) { 'できる' } else { 'できない' } }
-$A = [Windows.Automation.AutomationElement]; $T = [Windows.Automation.TreeScope]; $C = [Windows.Automation.PropertyCondition]
+# PowerShell は大文字と小文字を区別しないので、ほかで使う $a・$t・$c とは別の名前にする
+$UA = [Windows.Automation.AutomationElement]; $UT = [Windows.Automation.TreeScope]; $UC = [Windows.Automation.PropertyCondition]
 function Cells { $h = @{}; foreach ($i in 1..10) { try { $b = Get-Content "$store\pages.json" -Raw | ConvertFrom-Json; foreach ($x in $b.pages[1].items) { if ($x.cell) { $h[$x.name] = @($x.cell.column, $x.cell.row) } }; break } catch { Rest .1 } }; $h }
 function Spot($name) {
   if ($Mode -eq 'page') { $c = (Cells)[$name]; if (!$c) { return $null }; return , @([int](52 + ($c[0] + .5) * 104), [int](6 + ($c[1] + .35) * 112)) }
   $stem = [IO.Path]::GetFileNameWithoutExtension($name)
   foreach ($i in 1..8) {
-    $view = $A::RootElement.FindFirst($T::Descendants, (New-Object Windows.Automation.AndCondition (New-Object $C ($A::ClassNameProperty), 'SysListView32'), (New-Object $C ($A::NameProperty), 'Desktop')))
-    if ($view) { $e = $view.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -in $name, $stem } | select -First 1; if ($e) { $r = $e.Current.BoundingRectangle; return , @([int]($r.X + $r.Width / 2), [int]($r.Y + 24)) } }; Rest .3 }
+    $view = $UA::RootElement.FindFirst($UT::Descendants, (New-Object Windows.Automation.AndCondition (New-Object $UC ($UA::ClassNameProperty), 'SysListView32'), (New-Object $UC ($UA::NameProperty), 'Desktop')))
+    if ($view) { $e = $view.FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -in $name, $stem } | select -First 1; if ($e) { $r = $e.Current.BoundingRectangle; return , @([int]($r.X + $r.Width / 2), [int]($r.Y + 24)) } }; Rest .3 }
   $null
 }
 function Label($name) { $p = Spot $name; if ($Mode -eq 'page') { , @($p[0], ($p[1] + 42)) } else { , @($p[0], ($p[1] + 34)) } }
@@ -53,7 +54,7 @@ function Copied { [Windows.Forms.Clipboard]::Clear(); Key 0x43 $Ctrl; Rest .6; ,
 function There($p) { if ($p -notmatch '^C:') { $p = "$Desk\$p" }; Test-Path $p }
 function Folders { @((New-Object -ComObject Shell.Application).Windows() | ? { $_.LocationURL -or $_.LocationName }).Count }
 function CloseFolders { foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) { try { $w.Quit() } catch { } }; Rest .4 }
-function Menu { Rest 1.6; $i = $A::RootElement.FindAll($T::Descendants, (New-Object $C ($A::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | ? { $_.Current.BoundingRectangle.Width -gt 60 -and !$_.Current.IsOffscreen } | % { $_.Current.Name } | ? { $_ }; @($i) -join '、' }
+function Menu { Rest 1.6; $i = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | ? { $_.Current.BoundingRectangle.Width -gt 60 -and !$_.Current.IsOffscreen } | % { $_.Current.Name } | ? { $_ }; @($i) -join '、' }
 function Right($p) { [M]::Right($p[0], $p[1]) }
 function Reset {
   Key 27; Key 27; CloseFolders; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -89,9 +90,9 @@ $tests = [ordered]@{
   'ごみ箱へドラッグ' = { $b = if ($Mode -eq 'page') { Spot '::{645FF040-5081-101B-9F08-00AA002F954E}' } else { Spot 'Recycle Bin' }; if (!$b) { 'ごみ箱が見つからない' } else { Drag (Spot 'apple.txt') $b; Yes (!(There 'apple.txt')) } }
   'アイコンを動かす' = { Drag (Spot 'dog.txt') @(580, 300); $p = Spot 'dog.txt'; Yes ([Math]::Abs($p[0] - 580) -lt 110 -and [Math]::Abs($p[1] - 300) -lt 110) }
   'ウィンドウへドラッグ' = { Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 150; $w.Width = 560; $w.Height = 480; Rest .8; Shot 'window'; Drag (Spot 'apple.txt') @(880, 520) .8; Yes ((There "$Box\apple.txt") -and !(There 'apple.txt')) }
-  'ウィンドウからドラッグ' = { Set-Content "$Box\inside.txt" x; Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 120; $w.Width = 560; $w.Height = 400; Rest .8; $e = $A::RootElement.FindAll($T::Descendants, (New-Object $C ($A::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem))) | ? { $_.Current.Name -like 'inside*' } | select -First 1; if (!$e) { 'ファイルが見つからない' } else { $r = $e.Current.BoundingRectangle; Drag @([int]($r.X + 40), [int]($r.Y + $r.Height / 2)) @(500, 640) .8; Yes (There 'inside.txt') } }
+  'ウィンドウからドラッグ' = { Set-Content "$Box\inside.txt" x; Start-Process explorer $Box; Rest 3; $w = @((New-Object -ComObject Shell.Application).Windows())[-1]; $w.Left = 450; $w.Top = 120; $w.Width = 560; $w.Height = 400; Rest .8; $e = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::ListItem))) | ? { $_.Current.Name -like 'inside*' } | select -First 1; if (!$e) { 'ファイルが見つからない' } else { $r = $e.Current.BoundingRectangle; Drag @([int]($r.X + 40), [int]($r.Y + $r.Height / 2)) @(500, 640) .8; Yes (There 'inside.txt') } }
   'Win+Dでデスクトップを表示' = { $p = Start-Process notepad -PassThru; Rest 2.5; $w0 = [M]::Front(); [M]::WinD(); Rest 2; $w1 = [M]::Front(); [M]::WinD(); Rest 2; $w2 = [M]::Front(); Yes ($w0 -ne $w1 -and $w0 -eq $w2) }
-  'デスクトップでAlt+F4' = { Click $blank; Key 0x73 $Alt; Rest 2; Shot 'alt-f4'; $t = ($A::RootElement.FindAll($T::Children, [Windows.Automation.Condition]::TrueCondition) | % { $_.Current.Name }) -join '/'; Key 27; Rest .5; Yes ($t -match 'Shut Down') }
+  'デスクトップでAlt+F4' = { Click $blank; Key 0x73 $Alt; Rest 2; Shot 'alt-f4'; $t = ($UA::RootElement.FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition) | % { $_.Current.Name }) -join '/'; Key 27; Rest .5; Yes ($t -match 'Shut Down') }
 }
 (New-Object -ComObject Shell.Application).MinimizeAll(); Rest 1.5; foreach ($i in 1..4) { foreach ($t in 'Performance Options', 'System Properties', 'Virtual Memory') { [void][M]::CloseDialog($t) }; Rest .6 }
 Reset

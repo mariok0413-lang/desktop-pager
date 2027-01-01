@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- 本物のアイコンを戻す所は、アプリと同じ物を使う -->
     <Compile Include="..\App\RealIcons.cs" Link="RealIcons.cs" />
+    <Compile Include="..\App\ShellItem.cs" Link="ShellItem.cs" />
     <EmbeddedResource Include="..\Assets\app.ico" LogicalName="app.ico" />
     <EmbeddedResource Include="..\Assets\icon.png" LogicalName="icon.png" />
     <!-- 先に publish-app へ作ったアプリ本体。入れる時に DesktopPager.exe として書き出す -->
