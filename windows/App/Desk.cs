@@ -369,11 +369,12 @@ internal sealed class Desk
         public Bar(PagerModel model, Action open, Action<Point, Point, bool> drag, Action menu)
         {
             _model = model;
-            (Height, CornerRadius, BorderThickness, Padding) = (BarHeight, new(BarHeight / 2), new(1), new(4, 0));
-            this.Set(BackgroundProperty, "PanelBrush").Set(BorderBrushProperty, "EdgeBrush");
+            (Height, BorderThickness, Padding) = (BarHeight, new(1), new(4, 0));
+            this.Set(BackgroundProperty, "PanelBrush").Set(BorderBrushProperty, "EdgeBrush").Set(CornerRadiusProperty, "BarRadius");
             _name.MaxWidth = 200;
             var middle = Look.Plain(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { _dot, _name, _dots, _count } }, "パネルを開く", open);
-            (middle.Padding, middle.Height, middle.CornerRadius) = (new(8, 0), 30, new(15));
+            (middle.Padding, middle.Height) = (new(8, 0), 30);
+            middle.Set(Button.CornerRadiusProperty, "BarButtonRadius");
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { Arrow(-1), middle, Arrow(1) } };
             AddHandler(PointerPressedEvent, (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) _start = e.GetPosition(null); }, RoutingStrategies.Tunnel, true);
             AddHandler(PointerMovedEvent, (_, e) =>
@@ -401,8 +402,8 @@ internal sealed class Desk
         private Button Arrow(int step)
         {
             var b = Look.Plain(Look.Mark(step < 0 ? Look.Left : Look.Right, 2), step < 0 ? "前のページ" : "次のページ", () => _model.Step(step));
-            (b.Width, b.Height, b.CornerRadius) = (32, 30, new(15));
-            return b;
+            (b.Width, b.Height) = (32, 30);
+            return b.Set(Button.CornerRadiusProperty, "BarButtonRadius");
         }
 
         public void Refresh()

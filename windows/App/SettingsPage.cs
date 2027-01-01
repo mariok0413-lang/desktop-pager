@@ -48,9 +48,9 @@ internal abstract class SubpageView : DockPanel
 {
     protected void Build(string title, Action back, Control content)
     {
-        var button = Look.Small(Look.Left, "戻る", back);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Height = 50, Margin = new(8, 0), Children = { button, Look.Text(title, 15, true) } };
-        var head = new Border { BorderThickness = new(0, 0, 0, 1), Child = row }.Set(Border.BorderBrushProperty, "LineBrush");
+        var button = Look.Small(Look.Left, "戻る", back, "TitleBrush");
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Height = 50, Margin = new(8, 0), Children = { button, Look.Text(title, 15, true, "TitleBrush") } };
+        var head = new Border { BorderThickness = new(0, 0, 0, 1), Child = row }.Set(Border.BorderBrushProperty, "BandBrush");
         SetDock(head, Dock.Top);
         Children.AddRange([head, new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }]);
     }
@@ -65,11 +65,13 @@ internal sealed class SettingsPage : SubpageView
     private readonly TextBlock _status = Look.Note(size: 14, color: "TextBrush");
     private readonly Button _action;
     private readonly ProgressBar _busy = new() { IsIndeterminate = true, MinWidth = 0, Width = 48, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _theme = new() { ItemsSource = ThemeNames.Labels, Width = 168 };
+    private readonly PagerModel _model;
     private bool _isFilling;
 
-    public SettingsPage(Updater updater, Action close)
+    public SettingsPage(PagerModel model, Updater updater, Action close)
     {
-        _updater = updater;
+        (_model, _updater) = (model, updater);
         (_login, var login) = Look.Switch("ログイン時に自動で起動", on =>
         {
             if (_isFilling) return;
@@ -81,12 +83,15 @@ internal sealed class SettingsPage : SubpageView
         _action.Margin = new(8, 0, 0, 0);
         _loginFailed.IsVisible = false;
 
+        AutomationProperties.SetName(_theme, "テーマ");
+        _theme.SelectionChanged += (_, _) => { if (!_isFilling && _theme.SelectedIndex >= 0) model.Theme = (AppTheme)_theme.SelectedIndex; };
+
         var version = Look.Text(Updater.Current.ToString(3), color: "SecondaryBrush");
         AutomationProperties.SetName(version, $"現在のバージョン {version.Text}");
         Build("設定", close, new StackPanel
         {
             Margin = new(12, 4, 12, 16),
-            Children = { Title("起動"), Group(login, _loginFailed), Title("アップデート"), Group(Row(Look.Text("現在のバージョン"), version), auto, Row(_status, _action, _busy)) },
+            Children = { Title("起動"), Group(login, _loginFailed), Title("外観"), Group(Row(Look.Text("テーマ"), _theme)), Title("アップデート"), Group(Row(Look.Text("現在のバージョン"), version), auto, Row(_status, _action, _busy)) },
         });
         updater.Changed += Fill;
         Fill();
@@ -100,6 +105,7 @@ internal sealed class SettingsPage : SubpageView
         _isFilling = true;
         _login.IsChecked = LoginItem.IsOn;
         _auto.IsChecked = _updater.Automatic;
+        _theme.SelectedIndex = (int)_model.Theme;
         _isFilling = false;
         _busy.IsVisible = _updater.IsBusy;
         _action.IsVisible = !_updater.IsBusy;
@@ -118,7 +124,7 @@ internal sealed class SettingsPage : SubpageView
 
     private static TextBlock Title(string text)
     {
-        var t = Look.Text(text, 13, true);
+        var t = Look.Text(text, 13, true, "TitleBrush");
         t.Margin = new(4, 14, 0, 6);
         return t;
     }
@@ -135,6 +141,6 @@ internal sealed class SettingsPage : SubpageView
     {
         var stack = new StackPanel { Spacing = 6 };
         stack.Children.AddRange(rows);
-        return new Border { CornerRadius = new(10), Padding = new(12, 6), Child = stack }.Set(Border.BackgroundProperty, "HoverBrush");
+        return new Border { BorderThickness = new(1), Padding = new(11, 5), Child = stack }.Set(Border.BackgroundProperty, "GroupBrush").Set(Border.BorderBrushProperty, "GroupEdgeBrush").Set(Border.CornerRadiusProperty, "GroupRadius");
     }
 }

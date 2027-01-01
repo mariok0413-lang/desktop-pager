@@ -16,7 +16,11 @@ internal static class Look
 {
     public static readonly Color[] Colors = new uint[] { 0xFF5B8FD6, 0xFF8A78C9, 0xFF4F9D86, 0xFFD08A45, 0xFFC76A84, 0xFF7B8794 }.Select(Color.FromUInt32).ToArray();
     public static readonly string[] ColorNames = ["青", "紫", "緑", "オレンジ", "ピンク", "グレー"];
-    public static IBrush Brush(int n) => new SolidColorBrush(Colors[n]);
+    /// <summary>ハイコントラストでは、同じ系統のまま明るくする。</summary>
+    private static readonly Color[] Bright = new uint[] { 0xFF86B4E0, 0xFFABA8DD, 0xFF79C4BA, 0xFFDCAB76, 0xFFDE93A3, 0xFFA3A9B0 }.Select(Color.FromUInt32).ToArray();
+    public static bool IsContrast { get; set; }
+    public static Color Tone(int n) => (IsContrast ? Bright : Colors)[n];
+    public static IBrush Brush(int n) => new SolidColorBrush(Tone(n));
     public static readonly Easing Glide = new SplineEasing(0.22, 0.9, 0.25, 1);
 
     public const string Left = "M10,3.5 L5.5,8 L10,12.5", Right = "M6,3.5 L10.5,8 L6,12.5", Plus = "M8,3 V13 M3,8 H13", Close = "M4,4 L12,12 M12,4 L4,12",
@@ -44,9 +48,9 @@ internal static class Look
         return b;
     }
 
-    public static Button Small(string mark, string title, Action run)
+    public static Button Small(string mark, string title, Action run, string color = "TextBrush")
     {
-        var b = Plain(Mark(mark), title, run);
+        var b = Plain(Mark(mark, color: color), title, run);
         (b.Width, b.Height) = (30, 30);
         ToolTip.SetTip(b, title);
         return b;

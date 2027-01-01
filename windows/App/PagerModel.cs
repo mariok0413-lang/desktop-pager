@@ -19,6 +19,7 @@ internal sealed class PagerModel
         public double? BarX { get; set; }
         public double? BarY { get; set; }
         public bool ChecksForUpdates { get; set; } = true;
+        public string Theme { get; set; } = AppTheme.System.Key();
         public DateTime? FirstUse { get; set; }
         public bool AnsweredReviewNotice { get; set; }
     }
@@ -184,6 +185,12 @@ internal sealed class PagerModel
     }
 
     public Saved Settings => _saved;
+
+    public AppTheme Theme
+    {
+        get => ThemeNames.Parse(_saved.Theme);
+        set { _saved.Theme = value.Key(); SaveSettings(); (Application.Current as App)?.Apply(value); Changed?.Invoke(); }
+    }
 
     public void SaveSettings()
     {

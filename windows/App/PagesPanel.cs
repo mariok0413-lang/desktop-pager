@@ -38,28 +38,28 @@ internal sealed class PagesPanel : Border
         (_model, _reviews) = (model, reviews);
         Width = Edge.Width;
         HorizontalAlignment = HorizontalAlignment.Right;
-        (Margin, CornerRadius, BorderThickness) = (new(0, 8, 8, 8), new(14), new(1));
+        (Margin, BorderThickness) = (new(0, 8, 8, 8), new(1));
         BoxShadow = BoxShadows.Parse("0 3 12 0 #40000000");
-        this.Set(BackgroundProperty, "PanelBrush").Set(BorderBrushProperty, "EdgeBrush");
+        this.Set(BackgroundProperty, "PanelBrush").Set(BorderBrushProperty, "EdgeBrush").Set(CornerRadiusProperty, "PanelRadius");
 
-        _add = Look.Small(Look.Plus, "ページを追加", model.AddPage);
-        var shut = Look.Small(Look.Close, "閉じる", close);
-        var settings = Look.Small(Look.Gear, "設定", () => Show(Subpage.Settings));
-        var review = Look.Small(Look.Star, "レビュー", () => Show(Subpage.Review));
+        _add = Look.Small(Look.Plus, "ページを追加", model.AddPage, "TitleBrush");
+        var shut = Look.Small(Look.Close, "閉じる", close, "TitleBrush");
+        var settings = Look.Small(Look.Gear, "設定", () => Show(Subpage.Settings), "TitleBrush");
+        var review = Look.Small(Look.Star, "レビュー", () => Show(Subpage.Review), "TitleBrush");
         review.IsVisible = Review.IsAvailable;
         var head = new DockPanel { Height = 50, Margin = new(16, 0, 8, 0), LastChildFill = true };
         DockPanel.SetDock(shut, Dock.Right);
         DockPanel.SetDock(settings, Dock.Right);
         DockPanel.SetDock(review, Dock.Right);
         DockPanel.SetDock(_add, Dock.Right);
-        head.Children.AddRange([shut, settings, review, _add, Look.Text("ページ", 15, true)]);
+        head.Children.AddRange([shut, settings, review, _add, Look.Text("ページ", 15, true, "TitleBrush")]);
 
         (_power, var power) = Look.Switch("ページ分けを使用", on => { if (!_isFilling) model.SetOn(on); });
         (_bar, var bar) = Look.Switch("デスクトップに切り替えバーを表示", on => { if (!_isFilling) model.ShowsBar = on; });
         var note = Look.Text("オフにすると、すべてのアイコンを元のデスクトップの状態で表示します", 12, color: "SecondaryBrush");
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new(0, 0, 0, 6);
-        var foot = new Border { BorderThickness = new(0, 1, 0, 0), Padding = new(16, 8), Child = new StackPanel { Children = { power, note, bar, _failed } } }.Set(BorderBrushProperty, "LineBrush");
+        var foot = new Border { BorderThickness = new(0, 1, 0, 0), Padding = new(16, 8), Child = new StackPanel { Children = { power, note, bar, _failed } } }.Set(BorderBrushProperty, "BandBrush");
 
         var why = Look.Text("デスクトップのフォルダーを開けませんでした。フォルダーの場所や、アクセス許可を確認してください。");
         why.TextWrapping = TextWrapping.Wrap;
@@ -71,16 +71,16 @@ internal sealed class PagesPanel : Border
         var grid = new Avalonia.Controls.Grid { RowDefinitions = new("Auto,Auto,*,Auto") };
         var notices = new StackPanel { Children = { new UpdateNotice(updater), new ReviewNotice(reviews, () => Show(Subpage.Review)) } };
         Avalonia.Controls.Grid.SetRow(notices, 1);
-        var top = new Border { BorderThickness = new(0, 0, 0, 1), Child = head }.Set(BorderBrushProperty, "LineBrush");
+        var top = new Border { BorderThickness = new(0, 0, 0, 1), Child = head }.Set(BorderBrushProperty, "BandBrush");
         Avalonia.Controls.Grid.SetRow(_scroll, 2);
         Avalonia.Controls.Grid.SetRow(_denied, 2);
         Avalonia.Controls.Grid.SetRow(foot, 3);
         grid.Children.AddRange([top, notices, _scroll, _denied, foot]);
         _pages = grid;
-        _settings = new(updater, () => Show(null));
+        _settings = new(model, updater, () => Show(null));
         _review = new(reviews, () => { if (Side == Subpage.Review) Show(null); }, () => { if (Side == Subpage.Review) ShowPages(); });
         // 影は外側の枠に付けたまま、横に動く中身だけを角丸で切り取る
-        Child = new Border { ClipToBounds = true, CornerRadius = new(13), Child = new Panel { Children = { _pages, _settings, _review } } };
+        Child = new Border { ClipToBounds = true, Child = new Panel { Children = { _pages, _settings, _review } } }.Set(CornerRadiusProperty, "InnerRadius");
         Show(null, animated: false);
     }
 
@@ -174,7 +174,7 @@ internal sealed class PagesPanel : Border
         public Row(PagesPanel owner, Guid id)
         {
             (_owner, _model, _id) = (owner, owner._model, id);
-            CornerRadius = new(10);
+            this.Set(CornerRadiusProperty, "GroupRadius");
             var texts = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0), Children = { _name, _count } };
             var face = new DockPanel { Margin = new(8, 0, 0, 0), LastChildFill = true, Background = Brushes.Transparent };
             face.Children.AddRange([new Canvas { Width = 38, Height = 33, Children = { _back, _front } }, texts]);
@@ -210,7 +210,7 @@ internal sealed class PagesPanel : Border
             Height = edits ? EditorHeight : RowHeight;
             if (_name.Text != page.Name) { _name.Text = page.Name; AutomationProperties.SetName(_open, page.Name); }
             _count.Text = $"{_model.Items(page).Count}個";
-            var c = Look.Colors[page.Color];
+            var c = Look.Tone(page.Color);
             _back.Fill = new SolidColorBrush(Color.FromRgb((byte)(c.R * 0.8), (byte)(c.G * 0.8), (byte)(c.B * 0.8)));
             _front.Fill = new SolidColorBrush(c);
             if (edits && Child == _plain) Child = Editor(page); else if (!edits && Child != _plain) Child = _plain;
@@ -224,7 +224,10 @@ internal sealed class PagesPanel : Border
             else this.Set(BackgroundProperty, isCurrent && Child == _plain ? "ChosenBrush" : "HoverBrush");
             var over = _model.Hover == $"行{_id}";
             BorderThickness = new(2);
-            if (over) this.Set(BorderBrushProperty, "SystemControlHighlightAccentBrush"); else BorderBrush = Brushes.Transparent;
+            if (over) this.Set(BorderBrushProperty, Look.IsContrast ? "DropBrush" : "SystemControlHighlightAccentBrush");
+            else if (isCurrent && Child == _plain) this.Set(BorderBrushProperty, "PickBrush");
+            else if (Look.IsContrast && Child != _plain) this.Set(BorderBrushProperty, "ThinBrush");
+            else BorderBrush = Brushes.Transparent;
         }
 
         private Control Editor(Page page)

@@ -94,6 +94,7 @@ internal sealed class RenameWindow : Window
         var hidden = entry.Label != file && file.StartsWith(entry.Label, StringComparison.Ordinal) ? file[entry.Label.Length..] : "";
         var old = hidden.Length > 0 ? entry.Label : file;
         (Title, Width, SizeToContent, CanResize, Topmost, ShowInTaskbar, WindowStartupLocation) = ("名前の変更", 360, SizeToContent.Height, false, true, false, WindowStartupLocation.CenterScreen);
+        this.Set(BackgroundProperty, "SheetBrush");
         var box = new TextBox { Text = old, Watermark = "名前" };
         AutomationProperties.SetName(box, "名前");
         var note = Look.Note("", color: "WarningBrush");

@@ -112,10 +112,11 @@ internal class Notice : Panel
     protected Notice(params Control[] rows)
     {
         Margin = new(10, 6);
-        var back = new Border { CornerRadius = new(10), Opacity = 0.12 }.Set(Border.BackgroundProperty, "SystemControlHighlightAccentBrush");
+        var back = new Border().Set(Border.BackgroundProperty, "SystemControlHighlightAccentBrush").Set(OpacityProperty, "NoticeOpacity").Set(Border.CornerRadiusProperty, "GroupRadius");
+        var edge = new Border { BorderThickness = new(1) }.Set(Border.BorderBrushProperty, "NoticeEdgeBrush").Set(Border.CornerRadiusProperty, "GroupRadius");
         var stack = new StackPanel { Margin = new(10), Spacing = 8 };
         stack.Children.AddRange(rows);
-        Children.AddRange([back, stack]);
+        Children.AddRange([back, edge, stack]);
     }
 
     protected static StackPanel Buttons(params Control[] buttons)

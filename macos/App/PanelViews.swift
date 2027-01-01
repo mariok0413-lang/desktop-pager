@@ -10,7 +10,10 @@ enum PageColor {
         return NSColor(srgbRed: Double(v >> 16) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, alpha: 1)
     }
 
-    static func color(_ n: Int) -> Color { Color(nsColor: ns(n)) }
+    /// ハイコントラストでは、同じ系統のまま明るくする
+    private static let bright = [0x86B4E0, 0xABA8DD, 0x79C4BA, 0xDCAB76, 0xDE93A3, 0xA3A9B0]
+
+    @MainActor static func color(_ n: Int) -> Color { Contrast.shared.isOn ? Color(hex: bright[min(max(n, 0), bright.count - 1)]) : Color(nsColor: ns(n)) }
 
     static func dot(_ n: Int) -> NSImage {
         NSImage(size: NSSize(width: 11, height: 11), flipped: false) { r in
@@ -55,8 +58,7 @@ struct SwitchBar: View {
         }
         .padding(.horizontal, 4)
         .frame(height: DeskView.barHeight)
-        .background(.regularMaterial, in: .capsule)
-        .overlay { Capsule().strokeBorder(.primary.opacity(0.1)) }
+        .face(radius: DeskView.barHeight / 2, edge: 0.1)
         .contentShape(.capsule)
         .highPriorityGesture(DragGesture(minimumDistance: 5).onChanged { _ in drag(false) }.onEnded { _ in drag(true) })
         .contextMenu { Button("最初の位置に戻す", action: reset) }
@@ -73,7 +75,7 @@ private struct BarArrow: View {
     var body: some View {
         Button { model.step(step) } label: {
             Image(systemName: step < 0 ? "chevron.left" : "chevron.right").font(.system(size: 13, weight: .bold))
-                .frame(width: 32, height: 30).background(.primary.opacity(isHovered ? 0.12 : 0), in: .capsule).contentShape(.rect)
+                .frame(width: 32, height: 30).background(.primary.opacity(isHovered ? 0.12 : 0), in: .rect(cornerRadius: Contrast.radius(15))).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isHovered = $0 }.accessibilityLabel(step < 0 ? "前のページ" : "次のページ")
     }
@@ -92,10 +94,10 @@ struct ArrowButton: View {
         Button { model.step(step) } label: {
             Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
                 .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Contrast.shared.isOn ? Contrast.yellow : .white)
                 .frame(width: wide ? 48 : 34, height: 96)
-                .background(.black.opacity(isOver ? 0.6 : 0.38), in: .rect(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.25)) }
+                .background(Contrast.shared.isOn ? isOver ? Contrast.focus : Contrast.panel : .black.opacity(isOver ? 0.6 : 0.38), in: .rect(cornerRadius: Contrast.radius(12)))
+                .overlay { RoundedRectangle(cornerRadius: Contrast.radius(12)).strokeBorder(Contrast.shared.isOn ? isOver ? Contrast.yellow : Contrast.edge : .white.opacity(0.25)) }
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -134,8 +136,8 @@ struct DragStrip: View {
         }
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .background(.regularMaterial)
-        .overlay(alignment: .bottom) { Divider() }
+        .background(Contrast.shared.isOn ? AnyShapeStyle(Contrast.panel) : AnyShapeStyle(.regularMaterial))
+        .overlay(alignment: .bottom) { Band() }
         .offset(y: model.dragging == nil ? -120 : 0)
         .animation(.timingCurve(0.22, 0.9, 0.25, 1, duration: 0.3), value: model.dragging != nil)
     }
@@ -147,6 +149,11 @@ private struct StripChip: View {
     let index: Int
     @State private var isOver = false
 
+    private var edge: Color {
+        guard Contrast.shared.isOn else { return isOver ? PageColor.color(page.color) : .primary.opacity(0.12) }
+        return isOver ? Contrast.yellow : index == model.board.current ? Contrast.cyan : Contrast.thin
+    }
+
     var body: some View {
         HStack(spacing: 9) {
             RoundedRectangle(cornerRadius: 3).fill(PageColor.color(page.color)).frame(width: 10, height: 10)
@@ -154,8 +161,8 @@ private struct StripChip: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: 180).frame(height: StripGeometry.chip)
-        .background(isOver ? AnyShapeStyle(PageColor.color(page.color).opacity(0.35)) : AnyShapeStyle(.primary.opacity(index == model.board.current ? 0.16 : 0.06)), in: .rect(cornerRadius: 9))
-        .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(isOver ? PageColor.color(page.color) : .primary.opacity(0.12), lineWidth: isOver ? 2 : 1) }
+        .background(isOver ? AnyShapeStyle(PageColor.color(page.color).opacity(0.35)) : AnyShapeStyle(.primary.opacity(index == model.board.current ? 0.16 : 0.06)), in: .rect(cornerRadius: Contrast.radius(9)))
+        .overlay { RoundedRectangle(cornerRadius: Contrast.radius(9)).strokeBorder(edge, lineWidth: isOver ? 2 : 1) }
         // 少し行き過ぎても落とせるように、画面の一番上まで受け取る
         .frame(maxHeight: .infinity, alignment: .bottom)
         .contentShape(.rect)
@@ -187,10 +194,10 @@ struct PagesPanel: View {
             case nil: pages.transition(.move(edge: .leading).combined(with: .opacity))
             }
         }
+        .themed()
         .frame(width: SidePanel.width)
-        .background(.regularMaterial, in: .rect(cornerRadius: 14))
-        .clipShape(.rect(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.primary.opacity(0.12)) }
+        .clipShape(.rect(cornerRadius: Contrast.radius(14)))
+        .face(radius: 14, edge: 0.12)
         .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
         .padding(.vertical, 8).padding(.trailing, 8)
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -201,19 +208,20 @@ struct PagesPanel: View {
     private var pages: some View {
         VStack(spacing: 0) {
             HStack(spacing: 4) {
-                Text("ページ").font(.headline)
+                Text("ページ").font(.headline).title()
                 Spacer()
                 SmallButton("ページを追加", "plus") { withAnimation(glide) { model.addPage() } }.disabled(model.access != .ready)
                 if edge.reviews.isAvailable { SmallButton("レビュー", "star.bubble") { edge.show(.review) } }
                 SmallButton("設定", "gearshape") { edge.show(.settings) }
                 SmallButton("閉じる", "xmark") { edge.close() }
             }
+            .bandIcon()
             .padding(.leading, 16).padding(.trailing, 8).frame(height: 50)
-            Divider()
+            Band()
             UpdateNotice(updater: edge.updater)
             ReviewNotice(desk: edge.reviews) { edge.show(.review) }
             if model.access == .denied { AccessNote(model: model) } else { PageList(model: model) }
-            Divider()
+            Band()
             footer
         }
     }
@@ -229,10 +237,10 @@ struct PagesPanel: View {
             }
             .disabled(!model.board.isOn).padding(.top, 6)
             if model.saveFailed {
-                Label("ページの分け方を保存できませんでした", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label("ページの分け方を保存できませんでした", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(Contrast.warning)
             }
         }
-        .toggleStyle(.switch).controlSize(.small)
+        .controlSize(.small)
         // 矢印やデスクトップを触っている間も、スイッチの色を変えない
         .environment(\.controlActiveState, .key)
         .padding(.horizontal, 16).padding(.vertical, 11)
@@ -247,7 +255,7 @@ private struct SmallButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).frame(width: 30, height: 30)
-                .background(.primary.opacity(isHovered ? 0.1 : 0), in: .rect(cornerRadius: 8)).contentShape(.rect)
+                .background(.primary.opacity(isHovered ? 0.1 : 0), in: .rect(cornerRadius: Contrast.radius(8))).contentShape(.rect)
         }
         .buttonStyle(.plain).onHover { isHovered = $0 }.help(title).accessibilityLabel(title)
     }
@@ -328,8 +336,8 @@ private struct PageRow: View {
         }
         .padding(.trailing, 4)
         .frame(height: Self.height)
-        .background(.primary.opacity(isCurrent ? 0.12 : isHovered ? 0.06 : 0), in: .rect(cornerRadius: 10))
-        .overlay { if isOver { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 2) } }
+        .background(.primary.opacity(isCurrent ? 0.12 : isHovered ? 0.06 : 0), in: .rect(cornerRadius: Contrast.radius(10)))
+        .overlay { if isOver || isCurrent && Contrast.shared.isOn { RoundedRectangle(cornerRadius: Contrast.radius(10)).strokeBorder(Contrast.shared.isOn ? isOver ? Contrast.yellow : Contrast.cyan : .accentColor, lineWidth: isOver ? 2 : 1.5) } }
         .opacity(startIndex == nil ? 1 : 0.6)
         .onHover { isHovered = $0 }
         .onDrop(of: [.fileURL], isTargeted: $isOver) { _ in
@@ -373,7 +381,7 @@ private struct PageEditor: View {
                 }
             }
             HStack {
-                Button("保存", action: save).buttonStyle(.borderedProminent)
+                Button("保存", action: save).prominent()
                 Button("キャンセル") { model.editing = nil }
                 Spacer()
                 if model.board.pages.count > 1 {
@@ -382,7 +390,7 @@ private struct PageEditor: View {
             }
         }
         .padding(12)
-        .background(.primary.opacity(0.06), in: .rect(cornerRadius: 10))
+        .surface(.primary.opacity(0.06), radius: 10)
         .onAppear { name = page.name; color = page.color; isFocused = true }
     }
 

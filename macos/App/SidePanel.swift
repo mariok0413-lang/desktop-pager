@@ -24,6 +24,7 @@ final class SidePanel {
     init(model: PagerModel) {
         self.model = model
         followDrag()
+        followTheme()
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.isOpen, let screen = NSScreen.screens.first else { return }
@@ -43,6 +44,13 @@ final class SidePanel {
         let top = screen.frame.maxY - screen.visibleFrame.maxY, height = StripGeometry.height(menuBar: top, notch: screen.safeAreaInsets.top)
         strip?.setFrame(CGRect(x: screen.frame.minX, y: screen.frame.maxY - height, width: screen.frame.width, height: height), display: true)
         (arrows + [strip].compactMap(\.self)).forEach { $0.orderFrontRegardless() }
+    }
+
+    private func followTheme() {
+        let look = withObservationTracking { Contrast.shared.theme } onChange: { [weak self] in
+            Task { @MainActor in self?.followTheme() }
+        }
+        ([panel, strip].compactMap(\.self) + arrows).forEach { $0.appearance = look.appearance }
     }
 
     /// 引っ込む動きが終わってから、使っていない土台を片付ける。残すと、透明でもクリックの邪魔になる
@@ -109,6 +117,7 @@ final class SidePanel {
         panel.isReleasedWhenClosed = false
         panel.hidesOnDeactivate = false
         panel.contentView = view
+        panel.appearance = Contrast.shared.theme.appearance
         panel.becomesKeyOnlyIfNeeded = !takesKeys
         return panel
     }

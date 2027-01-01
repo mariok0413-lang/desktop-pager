@@ -108,8 +108,9 @@ internal sealed class ReviewPage : SubpageView
         var kinds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foreach (var kind in Review.Kinds)
         {
-            var back = new Border { CornerRadius = new(13) };
-            var chip = Look.Plain(new Panel { Children = { back, new Border { Padding = new(14, 5), Child = Look.Text(kind) } } }, kind, () => desk.Choose(kind));
+            var back = new Border().Set(Border.CornerRadiusProperty, "PillRadius");
+            var edge = new Border { BorderThickness = new(1) }.Set(Border.CornerRadiusProperty, "PillRadius");
+            var chip = Look.Plain(new Panel { Children = { back, edge, new Border { Padding = new(14, 5), Child = Look.Text(kind) } } }, kind, () => desk.Choose(kind));
             chip.Classes.Add("quiet");
             chip.Focusable = true;
             kinds.Children.Add(chip);
@@ -148,7 +149,8 @@ internal sealed class ReviewPage : SubpageView
                 var back = (Border)((Panel)chip.Content!).Children[0];
                 var on = AutomationProperties.GetName(chip) == desk.Kind;
                 back.Opacity = on ? 0.28 : 1;
-                back.Set(Border.BackgroundProperty, on ? "SystemControlHighlightAccentBrush" : "HoverBrush");
+                back.Set(Border.BackgroundProperty, on ? "SystemControlHighlightAccentBrush" : "GroupBrush");
+                ((Border)((Panel)chip.Content!).Children[1]).Set(Border.BorderBrushProperty, on ? "PickBrush" : "NoticeEdgeBrush");
             }
             if (Review.Normalize(text.Text) != Review.Normalize(desk.Message)) text.Text = desk.Message;
             count.Text = $"{Review.Normalize(desk.Message).Length}／{Review.MaxLength}文字";

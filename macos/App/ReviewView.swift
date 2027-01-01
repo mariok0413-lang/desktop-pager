@@ -141,12 +141,12 @@ struct ReviewView: View {
             HStack(spacing: 8) {
                 Button("戻る", systemImage: "chevron.left", action: close)
                     .labelStyle(.iconOnly).buttonStyle(.borderless).help("戻る")
-                Text("レビュー").font(.headline)
+                Text("レビュー").font(.headline).title()
                 Spacer()
             }
+            .bandIcon()
             .padding(.horizontal, 16).padding(.vertical, 12)
-            
-            Divider().opacity(0.5)
+            Band()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     field("評価", note: "必須") { stars }
@@ -160,7 +160,7 @@ struct ReviewView: View {
                     .disabled(desk.phase == .sending)
                     if let warning {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout).foregroundStyle(.orange)
+                            .font(.callout).foregroundStyle(Contrast.warning)
                     }
                 }
                 .padding(20)
@@ -182,7 +182,7 @@ struct ReviewView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Text(title).fontWeight(.semibold)
-                if let note { Text(note).font(.caption).foregroundStyle(.orange) }
+                if let note { Text(note).font(.caption).foregroundStyle(Contrast.warning) }
             }
             content()
         }
@@ -194,7 +194,7 @@ struct ReviewView: View {
                 Button { withAnimation(.smooth(duration: 0.18)) { desk.draft.stars = n } } label: {
                     Image(systemName: n <= desk.draft.stars ? "star.fill" : "star")
                         .font(.system(size: 26))
-                        .foregroundStyle(n <= desk.draft.stars ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(n <= desk.draft.stars ? AnyShapeStyle(Contrast.star) : AnyShapeStyle(.secondary))
                         .frame(width: 40, height: 38)
                         .contentShape(.rect)
                 }
@@ -213,8 +213,8 @@ struct ReviewView: View {
                 Button { desk.draft.kind = isOn ? nil : kind } label: {
                     Text(kind.rawValue)
                         .padding(.horizontal, 14).padding(.vertical, 5)
-                        .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                        .surface(isOn ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.6)), radius: 13)
+                        .foregroundStyle(isOn ? Contrast.shared.isOn ? AnyShapeStyle(Contrast.cyan) : AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .surface(isOn ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.6)), radius: 13, edge: isOn ? Contrast.cyan : Contrast.thin)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -246,7 +246,7 @@ struct ReviewView: View {
                 .onChange(of: desk.draft.message) { isComposing = false }
                 .onChange(of: isWriting) { isComposing = false }
             Text("\(desk.draft.message.utf16.count)／\(Review.maxLength)文字").monospacedDigit()
-                .foregroundStyle(desk.draft.isTooLong ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .foregroundStyle(desk.draft.isTooLong ? AnyShapeStyle(Contrast.warning) : AnyShapeStyle(.secondary))
                 .frame(maxWidth: .infinity, alignment: .trailing)
             Text("評価とコメント、アプリの名前、OSの種類、使用期間だけが送信されます。ファイルの名前やページの名前は送信されません。個人情報は書かないでください。コメントは、紹介ページに掲載することがあります。")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

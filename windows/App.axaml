@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:DesktopPager"
              x:Class="DesktopPager.App" RequestedThemeVariant="Default">
-  <!-- 色は全部ここで決める。明るい・暗いは Windows の設定に合わせる -->
+  <!-- 色は全部ここで決める。明るい・暗いは、設定の「テーマ」で選ぶ（最初は Windows の設定に合わせる） -->
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
@@ -14,6 +15,29 @@
           <SolidColorBrush x:Key="SecondaryBrush" Color="#66666C" />
           <SolidColorBrush x:Key="WarningBrush" Color="#C25A00" />
           <SolidColorBrush x:Key="StarBrush" Color="#E08A1E" />
+          <SolidColorBrush x:Key="SheetBrush" Color="#F9F9FB" />
+          <SolidColorBrush x:Key="TitleBrush" Color="#1D1D1F" />
+          <SolidColorBrush x:Key="BandBrush" Color="#16000000" />
+          <SolidColorBrush x:Key="GroupBrush" Color="#0F000000" />
+          <SolidColorBrush x:Key="GroupEdgeBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="NoticeEdgeBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="PickBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="ControlBrush" Color="#14000000" />
+          <SolidColorBrush x:Key="ArrowBrush" Color="#73202226" />
+          <SolidColorBrush x:Key="ArrowOverBrush" Color="#B0202226" />
+          <SolidColorBrush x:Key="ArrowEdgeBrush" Color="#40FFFFFF" />
+          <SolidColorBrush x:Key="ArrowMarkBrush" Color="#FFFFFF" />
+          <x:Double x:Key="NoticeOpacity">0.12</x:Double>
+          <CornerRadius x:Key="PanelRadius">14</CornerRadius>
+          <CornerRadius x:Key="InnerRadius">13</CornerRadius>
+          <CornerRadius x:Key="BarRadius">19</CornerRadius>
+          <CornerRadius x:Key="BarButtonRadius">15</CornerRadius>
+          <CornerRadius x:Key="ArrowRadius">12</CornerRadius>
+          <CornerRadius x:Key="GroupRadius">10</CornerRadius>
+          <CornerRadius x:Key="ChipRadius">9</CornerRadius>
+          <CornerRadius x:Key="PillRadius">13</CornerRadius>
+          <CornerRadius x:Key="ButtonRadius">8</CornerRadius>
+          <SolidColorBrush x:Key="SelectedTextBrush" Color="#FFFFFF" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <SolidColorBrush x:Key="PanelBrush" Color="#F7232528" />
@@ -25,6 +49,105 @@
           <SolidColorBrush x:Key="SecondaryBrush" Color="#A8A8AE" />
           <SolidColorBrush x:Key="WarningBrush" Color="#FF9230" />
           <SolidColorBrush x:Key="StarBrush" Color="#F2A93B" />
+          <SolidColorBrush x:Key="SheetBrush" Color="#232528" />
+          <SolidColorBrush x:Key="TitleBrush" Color="#F2F2F4" />
+          <SolidColorBrush x:Key="BandBrush" Color="#1CFFFFFF" />
+          <SolidColorBrush x:Key="GroupBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="GroupEdgeBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="NoticeEdgeBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="PickBrush" Color="Transparent" />
+          <SolidColorBrush x:Key="ControlBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="ArrowBrush" Color="#73202226" />
+          <SolidColorBrush x:Key="ArrowOverBrush" Color="#B0202226" />
+          <SolidColorBrush x:Key="ArrowEdgeBrush" Color="#40FFFFFF" />
+          <SolidColorBrush x:Key="ArrowMarkBrush" Color="#FFFFFF" />
+          <x:Double x:Key="NoticeOpacity">0.12</x:Double>
+          <CornerRadius x:Key="PanelRadius">14</CornerRadius>
+          <CornerRadius x:Key="InnerRadius">13</CornerRadius>
+          <CornerRadius x:Key="BarRadius">19</CornerRadius>
+          <CornerRadius x:Key="BarButtonRadius">15</CornerRadius>
+          <CornerRadius x:Key="ArrowRadius">12</CornerRadius>
+          <CornerRadius x:Key="GroupRadius">10</CornerRadius>
+          <CornerRadius x:Key="ChipRadius">9</CornerRadius>
+          <CornerRadius x:Key="PillRadius">13</CornerRadius>
+          <CornerRadius x:Key="ButtonRadius">8</CornerRadius>
+          <SolidColorBrush x:Key="SelectedTextBrush" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#1A1C1F" />
+        </ResourceDictionary>
+        <!-- ハイコントラスト：黒に近い灰色の画面に灰色の枠線、見出しは黄色、選んだ所は水色。書いていない色は Dark から取る。色は Mac版（Contrast.swift）と同じ -->
+        <ResourceDictionary x:Key="{x:Static local:App.Contrast}">
+          <SolidColorBrush x:Key="PanelBrush" Color="#17191C" />
+          <SolidColorBrush x:Key="SheetBrush" Color="#17191C" />
+          <SolidColorBrush x:Key="EdgeBrush" Color="#6D747C" />
+          <SolidColorBrush x:Key="LineBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="BandBrush" Color="#6D747C" />
+          <SolidColorBrush x:Key="HoverBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="ChosenBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="TextBrush" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="SecondaryBrush" Color="#A3A9B0" />
+          <SolidColorBrush x:Key="TitleBrush" Color="#E3D08A" />
+          <SolidColorBrush x:Key="WarningBrush" Color="#DCAB76" />
+          <SolidColorBrush x:Key="StarBrush" Color="#E3D08A" />
+          <SolidColorBrush x:Key="GroupBrush" Color="#17191C" />
+          <SolidColorBrush x:Key="GroupEdgeBrush" Color="#5D646C" />
+          <SolidColorBrush x:Key="NoticeEdgeBrush" Color="#4B5158" />
+          <SolidColorBrush x:Key="PickBrush" Color="#86C5D1" />
+          <SolidColorBrush x:Key="DropBrush" Color="#E3D08A" />
+          <SolidColorBrush x:Key="ThinBrush" Color="#4B5158" />
+          <SolidColorBrush x:Key="ControlBrush" Color="#17191C" />
+          <SolidColorBrush x:Key="ArrowBrush" Color="#17191C" />
+          <SolidColorBrush x:Key="ArrowOverBrush" Color="#24272B" />
+          <SolidColorBrush x:Key="ArrowEdgeBrush" Color="#6D747C" />
+          <SolidColorBrush x:Key="ArrowMarkBrush" Color="#E3D08A" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#17191C" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#24272B" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#24272B" />
+          <SolidColorBrush x:Key="ButtonBorderBrush" Color="#4B5158" />
+          <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#6D747C" />
+          <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#6D747C" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#17191C" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#17191C" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#17191C" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#5D646C" />
+          <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#6D747C" />
+          <x:Double x:Key="NoticeOpacity">0</x:Double>
+          <CornerRadius x:Key="PanelRadius">4</CornerRadius>
+          <CornerRadius x:Key="InnerRadius">3</CornerRadius>
+          <CornerRadius x:Key="BarRadius">4</CornerRadius>
+          <CornerRadius x:Key="BarButtonRadius">4</CornerRadius>
+          <CornerRadius x:Key="ArrowRadius">4</CornerRadius>
+          <CornerRadius x:Key="GroupRadius">4</CornerRadius>
+          <CornerRadius x:Key="ChipRadius">4</CornerRadius>
+          <CornerRadius x:Key="PillRadius">4</CornerRadius>
+          <CornerRadius x:Key="ButtonRadius">4</CornerRadius>
+          <!-- 水色の面に乗る文字とつまみは、暗い色にする -->
+          <SolidColorBrush x:Key="AccentButtonForeground" Color="#14171A" />
+          <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#14171A" />
+          <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#14171A" />
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#14171A" />
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#14171A" />
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#14171A" />
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#14171A" />
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedUnfocused" Color="#14171A" />
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="#14171A" />
+          <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed" Color="#14171A" />
+          <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#17191C" />
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#86C5D1" />
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedUnfocused" Color="#86C5D1" />
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#86C5D1" />
+          <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#86C5D1" />
+          <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#5D646C" />
+          <SolidColorBrush x:Key="ComboBoxForeground" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ComboBoxForegroundPointerOver" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ButtonForeground" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#DCDFE3" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="#5D646C" />
+          <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="#6D747C" />
+          <SolidColorBrush x:Key="SelectedTextBrush" Color="#14171A" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -36,7 +159,7 @@
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="{DynamicResource ButtonRadius}" />
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
       <Setter Property="Template">
         <ControlTemplate>
@@ -49,6 +172,13 @@
     <Style Selector="Button.plain:pointerover /template/ Border#Back"><Setter Property="Background" Value="{DynamicResource HoverBrush}" /></Style>
     <Style Selector="Button.plain.quiet:pointerover /template/ Border#Back"><Setter Property="Background" Value="Transparent" /></Style>
     <Style Selector="Button.plain:disabled"><Setter Property="Opacity" Value="0.4" /></Style>
+    <Style Selector="TextBox"><Setter Property="SelectionForegroundBrush" Value="{DynamicResource SelectedTextBrush}" /></Style>
+    <Style Selector="ComboBox">
+      <Setter Property="Background" Value="{DynamicResource ControlBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource NoticeEdgeBrush}" />
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="10,4,0,4" />
+    </Style>
     <Style Selector="ToggleSwitch">
       <Setter Property="OnContent" Value="" />
       <Setter Property="OffContent" Value="" />

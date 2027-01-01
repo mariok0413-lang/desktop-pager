@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using Avalonia.Styling;
 using Avalonia.Threading;
 
 namespace DesktopPager;
@@ -22,6 +23,20 @@ public partial class App : Application
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
+    /// <summary>「ハイコントラスト」の色の組。足りない色は Dark から取る。</summary>
+    public static readonly ThemeVariant Contrast = new("Contrast", ThemeVariant.Dark);
+
+    /// <summary>設定で選んだテーマにする。色の組は App.axaml にある。</summary>
+    public void Apply(AppTheme theme)
+    {
+        Look.IsContrast = theme == AppTheme.Contrast;
+        // スイッチなどの色。ハイコントラストでは水色、ほかは Windows の強調色のまま
+        foreach (var name in new[] { "", "Dark1", "Dark2", "Dark3", "Light1", "Light2", "Light3" })
+            if (Look.IsContrast) Resources["SystemAccentColor" + name] = Avalonia.Media.Color.FromUInt32(0xFF86C5D1);
+            else Resources.Remove("SystemAccentColor" + name);
+        RequestedThemeVariant = theme switch { AppTheme.Contrast => Contrast, AppTheme.Light => ThemeVariant.Light, AppTheme.Dark => ThemeVariant.Dark, _ => ThemeVariant.Default };
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime life)
@@ -32,6 +47,7 @@ public partial class App : Application
             life.Exit += (_, _) => Restore();
             RealIcons.StartGuard();
             _model = new();
+            Apply(_model.Theme);
             _updater = new(_model, () => life.Shutdown());
             _reviews = new(_model);
             _edge = new(_model, _updater, _reviews);

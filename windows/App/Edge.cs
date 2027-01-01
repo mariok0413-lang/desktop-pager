@@ -47,7 +47,7 @@ internal sealed class Edge
         };
 
         _stripBack.Child = _chips;
-        _stripBack.Set(Border.BackgroundProperty, "PanelBrush").Set(Border.BorderBrushProperty, "LineBrush");
+        _stripBack.Set(Border.BackgroundProperty, "PanelBrush").Set(Border.BorderBrushProperty, "BandBrush");
         _stripBack.RenderTransform = Look.Shift(0, -StripHeight - 6);
         _stripBack.Transitions = [Look.Moves(300)];
         _strip = Look.Glass(_stripBack, true);
@@ -55,15 +55,15 @@ internal sealed class Edge
 
         _arrows = new[] { -1, 1 }.Select(step =>
         {
-            var mark = Look.Mark(step < 0 ? Look.Left : Look.Right, 1.9, null);
-            mark.Stroke = Brushes.White;
+            var mark = Look.Mark(step < 0 ? Look.Left : Look.Right, 1.9, "ArrowMarkBrush");
             mark.RenderTransform = new ScaleTransform(1.35, 1.35);
             var face = new Border
             {
-                Width = 34, Height = 96, CornerRadius = new(12), BorderThickness = new(1), BorderBrush = Brush.Parse("#40FFFFFF"), Background = Brush.Parse("#73202226"),
+                Width = 34, Height = 96, BorderThickness = new(1),
                 Child = mark, HorizontalAlignment = step < 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, Margin = new(6, 0), Opacity = 0, Cursor = new(StandardCursorType.Hand),
                 Transitions = [Look.Number(Visual.OpacityProperty, 200), Look.Number(Layoutable.WidthProperty, 250)],
             };
+            face.Set(Border.BackgroundProperty, "ArrowBrush").Set(Border.BorderBrushProperty, "ArrowEdgeBrush").Set(Border.CornerRadiusProperty, "ArrowRadius");
             face.SetValue(Avalonia.Automation.AutomationProperties.NameProperty, step < 0 ? "前のページ" : "次のページ");
             var window = Look.Glass(face, true);
             window.Once(() =>
@@ -163,7 +163,7 @@ internal sealed class Edge
         foreach (var (step, _, face) in _arrows)
         {
             var over = _model.Hover == $"矢印{step}";
-            face.Background = Brush.Parse(over ? "#B0202226" : "#73202226");
+            face.Set(Border.BackgroundProperty, over ? "ArrowOverBrush" : "ArrowBrush").Set(Border.BorderBrushProperty, over && Look.IsContrast ? "DropBrush" : "ArrowEdgeBrush");
             if (drags) face.Width = over ? 48 : 34;
         }
         if (!drags) return;
@@ -183,15 +183,16 @@ internal sealed class Edge
             chip.RenderTransform = Look.Zoom(over ? 1.05 : 1);
             chip.BorderThickness = new(over ? 2 : 1);
             chip.Set(Border.BackgroundProperty, n == _model.Board.Current ? "ChosenBrush" : "HoverBrush");
-            if (over) chip.BorderBrush = Look.Brush(pages[n].Color); else chip.Set(Border.BorderBrushProperty, "EdgeBrush");
+            if (over && !Look.IsContrast) chip.BorderBrush = Look.Brush(pages[n].Color);
+            else chip.Set(Border.BorderBrushProperty, over ? "DropBrush" : !Look.IsContrast ? "EdgeBrush" : n == _model.Board.Current ? "PickBrush" : "ThinBrush");
         }
     }
 
-    private static Border Chip() => new()
+    private static Border Chip() => new Border
     {
-        Height = 38, CornerRadius = new(9), Transitions = [Look.Moves(250)],
+        Height = 38, Transitions = [Look.Moves(250)],
         Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9, HorizontalAlignment = HorizontalAlignment.Center, Children = { Look.Dot(), Look.Text(bold: true) } },
-    };
+    }.Set(Border.CornerRadiusProperty, "ChipRadius");
 
     private void ShowArrows(bool show)
     {

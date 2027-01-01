@@ -79,6 +79,7 @@ final class DesktopWindow {
         withObservationTracking {
             desk.show(panelOpen: edge.isOpen)
             desk.showsBar = model.showsBar
+            desk.theme = Contrast.shared.theme
             if model.isShowing { window.orderFrontRegardless() } else { window.orderOut(nil) }
         } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
@@ -106,6 +107,8 @@ final class DeskView: NSView, NSDraggingSource {
     }()
     private var barGrab: CGSize?
     var showsBar = false { didSet { bar.isHidden = !showsBar } }
+    /// テーマは切り替えバーにだけ効かせる。アイコンは Finder と同じ見た目のまま
+    var theme = AppTheme.system { didSet { bar.appearance = theme.appearance } }
     private var top: CGFloat = 0
     private var bottom: CGFloat = 0
     private var shift: CGFloat = 0
