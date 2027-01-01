@@ -80,7 +80,14 @@ func paper(_ white: Double) {
     let file = URL(filePath: root + "/gray\(white).png"); try! gray.representation(using: .png, properties: [:])!.write(to: file)
     do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
 }
-if ["1", "4"].contains(mode) { paper(0.3); pause(2) }
+/// 絵が2枚入った壁紙。時刻で変わる壁紙などと同じで、どちらが出ているか分からない
+func doublePaper() {
+    paper(0.3); pause(1); let source = CGImageSourceCreateWithURL(URL(filePath: root + "/gray0.3.png") as CFURL, nil)!, image = CGImageSourceCreateImageAtIndex(source, 0, nil)!, file = URL(filePath: root + "/double.tiff")
+    let to = CGImageDestinationCreateWithURL(file as CFURL, "public.tiff" as CFString, 2, nil)!; CGImageDestinationAddImage(to, image, nil); CGImageDestinationAddImage(to, image, nil); print("2枚の絵", CGImageDestinationFinalize(to))
+    do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
+}
+if ["1", "4", "5"].contains(mode) { paper(0.3); pause(2) }
+if ["2", "6"].contains(mode) { doublePaper(); pause(2) }
 print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
 let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
@@ -91,6 +98,7 @@ func checkLog() {
     if mode == "3" { return check("最初の設定では、動作ログを書かない", text.isEmpty) }
     try? text.write(toFile: out + "/action-log.txt", atomically: true, encoding: .utf8)
     let names = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []).filter { $0.count > 3 } + ((board()["pages"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.filter { $0.count > 2 && !$0.hasPrefix("ページ") && $0 != "デスクトップ" } + ["Calculator", "計算機"]
+    if ["5", "6", "1"].contains(mode) { print("動作ログ\n" + text) }
     check("動作ログに出来事が残る", text.contains("記録を開始") && text.contains("ページ "), "\(text.split(separator: "\n").count)行")
     check("動作ログに名前が入らない", !names.contains { text.contains($0) }, "\(names.filter { text.contains($0) })")
 }
@@ -191,6 +199,34 @@ if CommandLine.arguments.last == "4" {
         if hasFrame() { spread(); pause(2) }; now(); print("ページ \(n)", way); ways.append(way)
     }
     check("新しい窓とミッションコントロールが、最初のページと同じ", ways[0] == ways[1])
+    checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
+// 同じ操作を、最初のページ（Mac そのまま）と自前のページで行って比べる。6番は、壁紙の絵が分からない時
+if ["5", "6"].contains(mode) {
+    let calc = "com.apple.calculator", finder = "com.apple.finder", wall = CGPoint(x: 330, y: screen.height * 0.82)
+    func hasFrame() -> Bool { shown().contains { $0.layer == 18 } }
+    func state(_ name: String) -> String { let f = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""; return "\(name):枠\(hasFrame() ? 1 : 0)計\(onScreen(calc) ? 1 : 0)F\(onScreen(finder) ? 1 : 0)前=\(f.split(separator: ".").last ?? "")" }
+    var all: [[String]] = []
+    for n in 0...1 {
+        while board()["current"] as? Int != n { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
+        sh("open /Applications"); pause(1.5); var way: [String] = []
+        func start() { for _ in 0..<3 where hasFrame() || !onScreen(calc) { spread(); pause(1.5); if onScreen(calc) { break } }; sh("open -a Calculator"); pause(1.5); mouse(.mouseMoved, wall) }
+        func now(_ name: String) { pause(1.3); way.append(state(name)) }
+        sh("open -a Calculator"); pause(2)
+        start(); now("始め"); click(wall); now("クリック"); click(wall); now("もう一度")
+        start(); click(wall); pause(1.5); sh("open -a Calculator"); now("出して電卓"); start()
+        click(wall); pause(1.5); drag(wall, CGPoint(x: wall.x + 200, y: wall.y + 60)); now("出して囲む"); start()
+        drag(wall, CGPoint(x: wall.x + 200, y: wall.y + 60)); now("囲む"); start()
+        spread(); now("広げる"); click(wall); now("広げてクリック"); start()
+        spread(); pause(1.5); right(wall); pause(0.5); key(53); pause(0.5); now("広げて右"); click(wall); now("右の後クリック"); start()
+        right(wall); pause(0.5); click(CGPoint(x: wall.x - 200, y: wall.y)); now("メニューを閉じる"); click(wall); now("その後クリック"); start()
+        click(wall); pause(1.5); spread(); now("クリックして広げる"); start()
+        print("ページ \(n)", way.joined(separator: " ")); all.append(way)
+    }
+    for (a, b) in zip(all[0], all[1]) { check("Mac と同じ", a == b, a == b ? a : "Mac \(a) / 自前 \(b)") }
+    if mode == "6" {
+        spread(); pause(1.5); check("絵が分からない壁紙では、広げている間は本物に譲る", shown().filter { $0.name == "DesktopPager" && $0.layer < 0 && $0.frame.width >= screen.width }.isEmpty || windows().filter { $0[kCGWindowOwnerName as String] as? String == "DesktopPager" && $0[kCGWindowLayer as String] as? Int ?? 0 < 0 }.allSatisfy { ($0[kCGWindowAlpha as String] as? Double ?? 1) == 0 }, "\(shown().filter { $0.name == "DesktopPager" })"); shot("yield"); spread(); pause(1.5); shot("back")
+    }
     checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 壁紙の最初のクリックだけを、短く試す
