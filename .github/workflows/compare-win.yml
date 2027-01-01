@@ -1,0 +1,27 @@
+name: 入れる前と後を比べる（Windows）
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix: { mode: [before, home, page] }
+    runs-on: windows-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: 組み立て
+        shell: bash
+        run: mkdir -p shots; (cd windows/Tests && dotnet test --nologo | tail -4); dotnet build windows/DesktopPager.csproj -c Release -o out --nologo > shots/build.txt 2>&1 || { grep -E "error" shots/build.txt | sort -u | cut -c1-260; exit 1; }
+      - name: 操作する
+        timeout-minutes: 11
+        shell: pwsh
+        run: .\.github\check\compare.ps1 -Mode ${{ matrix.mode }} -Out "$PWD\shots" -Exe "$PWD\out\DesktopPager.exe" *>&1 | Tee-Object shots\${{ matrix.mode }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "compare-${{ matrix.mode }}", path: shots, retention-days: 3 }
