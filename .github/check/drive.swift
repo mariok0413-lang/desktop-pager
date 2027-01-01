@@ -565,7 +565,7 @@ if part == "1" {
     sh("open -a Calculator"); pause(2); click(empty); check("ほかのアプリを使っていた時は、選択が残っていても1回で隠れる", until(4) { !onScreen(calc) }); click(empty); pause(1); right(empty); shot("blank-menu-calc"); check("電卓を使っている時も余白の右クリック", menuIsOpen() && find("新規フォルダ") != nil); key(53); pause(0.5)
 }
 // 指で広げる・F11 と同じ「デスクトップを表示」
-func covered() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) } }
+func covered() -> Bool { veiled() || shown().contains { $0.name == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) } }
 func ours() -> Double { windows().first { $0[kCGWindowLayer as String] as? Int != 18 && rect($0).width >= screen.width && rect($0).height >= screen.height }?[kCGWindowAlpha as String] as? Double ?? 0 }
 if part == "1" {
     sh("open /Applications"); pause(1.5); sh("open -a Calculator"); pause(1.5)
