@@ -19,12 +19,13 @@ let sheet = NSView(); sheet.wantsLayer = true; sheet.layer!.contents = NSImage(c
 // どこにあるか分かるように、左上にだけ赤い印を付ける
 let mark = NSView(frame: NSRect(x: 40, y: screen.frame.height - 140, width: 60, height: 60)); mark.wantsLayer = true; mark.layer!.backgroundColor = NSColor.red.cgColor; sheet.addSubview(mark)
 let under = make(icon, sheet); under.ignoresMouseEvents = true
-if let cover = deep().first(where: { $0.1 == "WindowManager:\(icon)" }) { under.order(.below, relativeTo: cover.0) } else { print("覆いなし") }
+let how = CommandLine.arguments[2], finder = deep().first { $0.1 == "Finder:\(icon)" }!.0
+func put() { if how == "above" { under.order(.above, relativeTo: finder) } else { under.orderFrontRegardless() } }
+put()
 let top = Top(); top.wantsLayer = true; top.layer!.backgroundColor = NSColor.black.withAlphaComponent(0.01).cgColor
-let desk = make(icon + 1, top); desk.orderFrontRegardless(); wait(1); say("敷いた後"); sh("screencapture -x \(out)/u1.png")
+let desk = make(icon + 1, top); desk.orderFrontRegardless(); wait(1); say("敷いた後"); sh("screencapture -x \(out)/\(how)-u1.png")
 sh("open -a Calculator"); wait(3)
-for n in 1...2 { toggle(); wait(0.35); sh("screencapture -x \(out)/u2-\(n).png"); wait(1.2); say("出した\(n)"); sh("screencapture -x \(out)/u3-\(n).png"); toggle(); wait(1.5); say("閉じた\(n)") }
-sh("screencapture -x \(out)/u4.png")
-let spot = CGPoint(x: 300, y: screen.frame.height * 0.8)
-toggle(); wait(1.5); say("出して、自分の窓をクリック"); click(spot); wait(1.5); say("クリック後"); click(spot); wait(1.5); say("2回目のクリック後")
-sh("open -a Calculator"); wait(2); click(spot); wait(0.1); toggle(); wait(1.5); say("クリックしてから出す"); click(spot); wait(0.1); let isOut = deep().contains { $0.1 == "WindowManager:18" }; print("まだ出ている", isOut); if isOut { toggle() }; wait(1.5); say("クリックで閉じる"); sh("screencapture -x \(out)/u5.png")
+for n in 1...2 { toggle(); wait(0.35); sh("screencapture -x \(out)/\(how)-u2-\(n).png"); wait(1.2); say("出した\(n)"); sh("screencapture -x \(out)/\(how)-u3-\(n).png"); toggle(); wait(1.5); say("閉じた\(n)") }
+sh("screencapture -x \(out)/\(how)-u4.png")
+// 閉じた後に、もう一度敷き直したらどうなるか
+put(); wait(0.5); say("敷き直した"); toggle(); wait(1.5); say("出した3"); sh("screencapture -x \(out)/\(how)-u6.png"); toggle(); wait(1.5)
