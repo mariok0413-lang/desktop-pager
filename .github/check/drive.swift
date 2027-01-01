@@ -597,7 +597,11 @@ if part == "1" {
     press(CGPoint(x: empty.x, y: empty.y), [CGPoint(x: empty.x + 200, y: empty.y + 50)]); check("最初のページで囲んでも一覧は出ない", !windows().contains { isStrip($0) })
     let n = "sample file 60.txt"; if let p = realSpot(n) {
         print("本物の場所", n, p); let c = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 + (2 - (c - 1) / 2) * 188, y: top - 6 + 25)
-        press(p, [CGPoint(x: p.x - 60, y: p.y + 20), CGPoint(x: chip.x, y: 420), chip], "home-strip"); check("本物のアイコンを別のページへ", item(n)?.0 == 2, "\(place(n)) \(state())"); pause(0.6)
+        let drags = NSPasteboard(name: .drag).changeCount, there = (1...150).map { "sample file \($0).txt" }.filter { item($0)?.0 == 2 }
+        press(p, [CGPoint(x: p.x - 60, y: p.y + 20), CGPoint(x: chip.x, y: 420), chip], "home-strip")
+        // アイコンが重なっていると、上の物をつかむ。実際につかんだ物で見る
+        let held = (NSPasteboard(name: .drag).readObjects(forClasses: [NSURL.self]) as? [URL] ?? []).map(\.lastPathComponent)
+        check("本物のアイコンを別のページへ", NSPasteboard(name: .drag).changeCount != drags && !held.isEmpty && held.allSatisfy { item($0)?.0 == 2 && !there.contains($0) }, "つかんだ物 \(held) \(held.map(place)) \(state())"); pause(0.6)
         check("終わったら一覧を片付ける", !windows().contains { isStrip($0) })
     } else { check("本物のアイコンの場所", false) }
     // ドラッグ中に少し長く待つと、そのページが開く。次の試しは最初のページから始める
