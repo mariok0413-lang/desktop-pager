@@ -50,19 +50,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         // Mac の設定で本物を表示に戻されると二重に見えるので、時々見直す
         let check = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { if self?.model?.isShowing == true { self?.real.hide(); DeskPaper.shared.refresh() } }
+            MainActor.assumeIsolated { if self?.model?.isShowing == true { DeskPaper.shared.refresh(); self?.hideIcons() } }
         }
         check.tolerance = 2
         RunLoop.main.add(check, forMode: .common)
     }
 
+    /// 壁紙の下敷きがあれば本物は見えないので、Mac の設定は変えない。
+    /// 変えると、macOS 27.3 では次に「デスクトップを表示」をするまで反映されず、最初のページに戻ってもアイコンが出ないことがある
+    private func hideIcons() { if DeskPaper.shared.source == .none { real.hide() } else { real.restore() } }
+
     /// 自前のアイコンを出している間だけ、本物を隠す
     private func followIcons() {
-        let shows = withObservationTracking { model?.isShowing ?? false } onChange: { [weak self] in
+        let shows = withObservationTracking { _ = DeskPaper.shared.source; return model?.isShowing ?? false } onChange: { [weak self] in
             Task { @MainActor in self?.followIcons() }
         }
         DeskPaper.shared.show(shows)
-        if shows { real.hide() } else { showing?.handBack(isPaging: model?.isPaging == true); real.restore() }
+        if shows { hideIcons() } else { showing?.handBack(isPaging: model?.isPaging == true); real.restore() }
     }
 
     /// ログイン項目から始まった時や、--quiet を付けて開いた時

@@ -72,7 +72,7 @@ private struct PaperSettings: View {
 
     var body: some View {
         if paper.source != .auto {
-            Section("デスクトップを表示した時") {
+            Section("ページ 2 以降の背景") {
                 LabeledContent("壁紙の画像") {
                     Menu(paper.source == .picked ? "変更" : "選択") {
                         Button("写真から選択…") { paper.pickPhoto() }
@@ -84,7 +84,7 @@ private struct PaperSettings: View {
                     }
                     .fixedSize()
                 }
-                Text(paper.source == .picked ? "壁紙を変更した時は、ここでも同じ画像に変更してください。" : "今の壁紙と同じ画像を選択すると、指を広げてデスクトップを表示した時も、開いているページのアイコンを表示します。")
+                Text(paper.source == .picked ? "ページ 2 以降では、選択した画像を背景に表示します。壁紙を変更した時は、ここでも変更してください。" : "今の壁紙の画像を取得できません。壁紙と同じ画像を選択すると、指を広げてデスクトップを表示した時も、開いているページのアイコンを表示します。")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if paper.pickFailed {
                     Label("画像を読み込めませんでした", systemImage: "exclamationmark.triangle.fill").font(.callout)

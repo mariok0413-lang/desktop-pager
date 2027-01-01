@@ -33,7 +33,7 @@ final class RealIcons {
     }
 
     /// 使う前に「壁紙をクリックしてデスクトップを表示」をオフにしていた人には、代わりの動きもしない
-    var clickShowsDesktop: Bool { UserDefaults.standard.string(forKey: Self.original)?.split(separator: " ").dropFirst(2).first != "false" }
+    var clickShowsDesktop: Bool { UserDefaults.standard.string(forKey: Self.original).map { $0.split(separator: " ").dropFirst(2).first != "false" } ?? (Self.read(Self.keys[2]) != false) }
 
     func restore() {
         guard !Self.isDisabled, let before = UserDefaults.standard.string(forKey: Self.original) else { return }

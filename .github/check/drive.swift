@@ -113,7 +113,8 @@ func checkLog() {
     check("動作ログに名前が入らない", !names.contains { text.contains($0) }, "\(names.filter { text.contains($0) })")
 }
 try! app.run(); pause(7)
-shot("start"); print(state()); check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden())
+shot("start"); print(state()); // 壁紙の絵が分かる時は、Mac の設定を変えない
+if ["2", "6", "7"].contains(mode) { check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden()) } else { pause(4); check("絵が分かる時は、Mac の設定を変えない", hidden() == "" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", hidden()) }
 for w in windows() { print("窓", w[kCGWindowLayer as String]!, rect(w)) }
 check("ページに入れていない物は最初のページ", pages().count == 3 && items(1).count == 40 && items(0).count >= 96, state())
 // メニューバーのアイコンは、別の持ち主の窓に描かれることがあるので、読み上げ用の情報からも探す
@@ -189,6 +190,7 @@ if ["8", "9"].contains(mode) {
     }
     print("操作", trail.count, trail.joined(separator: " ")); print("敷かれるまで最長", slow)
     check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); check("ページを替えてすぐ敷かれる", slow < 0.15, "\(slow)")
+    check("最後まで、Mac の設定を変えない", hidden() == "")
     let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""; check("後ろに回った記録がない", !text.contains("後ろに回っていた"))
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
