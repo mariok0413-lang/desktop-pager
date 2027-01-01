@@ -19,6 +19,8 @@ final class PagerModel {
     /// 画面の大きさから決まる並べ方
     var area = CGSize(width: 1200, height: 700) { didSet { if area != oldValue, access == .ready { reloadSoon() } } }
 
+    private(set) var iconScale = PagerModel.finderScale()
+
     @ObservationIgnored let folder: DesktopFolder
     @ObservationIgnored private let store: BoardStore
     @ObservationIgnored private var watcher: FolderWatcher?
@@ -28,6 +30,7 @@ final class PagerModel {
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
     @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var pictureDates: [String: Date?] = [:]
+    @ObservationIgnored private var pictureScale: CGFloat = 1
 
     init(folder: DesktopFolder = DesktopFolder(), store: BoardStore = .standard) {
         self.folder = folder
@@ -42,7 +45,7 @@ final class PagerModel {
     /// 最初のページには、ほかのページに入れた物も見える
     func count(of page: Page) -> Int { page.id == board.pages[0].id ? entries.count : items(of: page).count }
     func items(of page: Page) -> [Item] { page.items.filter { entries[$0.name] != nil } }
-    func grid(for page: Page) -> Grid { Grid(size: area, count: items(of: page).count) }
+    func grid(for page: Page) -> Grid { Grid(size: area, count: items(of: page).count, scale: iconScale) }
 
     func start() async {
         await reload()
@@ -98,12 +101,13 @@ final class PagerModel {
         // 今見えているページから先に読む
         for entry in read.sorted(by: { open.contains($0.file.name) && !open.contains($1.file.name) }) {
             let name = entry.file.name
-            if pictures[name] != nil, pictureDates[name] == entry.changed { continue }
-            let made = await DesktopFolder.picture(entry)
+            if pictures[name] != nil, pictureDates[name] == entry.changed, pictureScale == iconScale { continue }
+            let made = await DesktopFolder.picture(entry, side: 64 * max(1, iconScale))
             guard entries[name] != nil else { continue }
             pictures[name] = made
             pictureDates[name] = entry.changed
         }
+        pictureScale = iconScale
     }
 
     // MARK: 操作
@@ -111,14 +115,26 @@ final class PagerModel {
     private func change(_ work: (inout Board) -> Void) {
         var next = board
         work(&next)
-        for page in next.pages where page.items.contains(where: { $0.cell == nil }) { next.settle(grid: Grid(size: area, count: page.items.count)) }
+        for page in next.pages where page.items.contains(where: { $0.cell == nil }) { next.settle(grid: Grid(size: area, count: page.items.count, scale: iconScale)) }
         guard next != board else { return }
         board = next
         guard canSave else { return }
         do { try store.save(next); saveFailed = false } catch { saveFailed = true }
     }
 
-    func go(to index: Int) { change { $0.isOn = true; $0.go(to: index) } }
+    /// Finder で選んだアイコンの大きさ。2ページ目からのアイコンも同じにする
+    private static func finderScale() -> CGFloat {
+        CFPreferencesAppSynchronize("com.apple.finder" as CFString)
+        let view = CFPreferencesCopyAppValue("DesktopViewSettings" as CFString, "com.apple.finder" as CFString) as? [String: Any]
+        return Grid.scale(iconSize: ((view?["IconViewSettings"] as? [String: Any])?["iconSize"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 64)
+    }
+
+    func followFinder() {
+        let new = Self.finderScale()
+        if new != iconScale { iconScale = new; reloadSoon() }
+    }
+
+    func go(to index: Int) { followFinder(); change { $0.isOn = true; $0.go(to: index) } }
     func step(_ by: Int) { go(to: board.current + by) }
     func setOn(_ on: Bool) { change { $0.isOn = on } }
 

@@ -207,4 +207,10 @@ struct GridTests {
         #expect(StripGeometry.height(menuBar: 30, notch: 0) == 80)
         #expect(StripGeometry.height(menuBar: 38, notch: 38) == 88)
     }
+
+    @Test func iconSizeFollowsFinder() {
+        #expect(Grid.scale(iconSize: 64) == 1)
+        #expect(Grid.scale(iconSize: 128) == 1.6)
+        #expect(Grid(size: CGSize(width: 1000, height: 1000), count: 1, scale: 1.6).columns == 6)
+    }
 }

@@ -66,8 +66,14 @@ enum IconMenu {
         if let folder {
             desk.importTo = folder
             menu.addItem(Self.importItem())
+            add("フォルダに新規ターミナル") { terminal(folder) }
         }
         return menu
+    }
+
+    static func terminal(_ folder: URL) {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
+        NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     /// 近くの iPhone や iPad がある時だけ、中身を Mac が用意する
@@ -130,6 +136,7 @@ enum DeskMenu {
         for order in PagerModel.Order.allCases { list.addItem(ActionItem(title: order.rawValue) { model.arrange(by: order) }) }
         menu.addItem(withTitle: "整頓順序", action: nil, keyEquivalent: "").submenu = list
         add("Finderで開く") { NSWorkspace.shared.open(folder) }
+        add("フォルダに新規ターミナル") { IconMenu.terminal(folder) }
         menu.addItem(.separator())
         menu.addItem(IconMenu.onFirstPage(["ウィジェットを編集…", "スタックを使用", "表示順序", "表示オプションを表示"]) { model.go(to: 0) })
         return menu

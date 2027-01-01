@@ -54,7 +54,7 @@ struct DesktopFolder: Sendable {
     }
 
     /// 写真などは中身の縮小、ほかはいつものアイコン。時間がかかることがあるので、画面を動かす所とは別に読む。
-    @concurrent static func picture(_ entry: Entry) async -> NSImage {
+    @concurrent static func picture(_ entry: Entry, side: CGFloat = 64) async -> NSImage {
         #if DEBUG
         // GitHub の Mac ではアイコンの読み込みが止まるので、確認の時だけ色の付いた四角で代わりにする
         if ProcessInfo.processInfo.environment["DESKTOPPAGER_PLAIN_ICONS"] != nil {
@@ -67,7 +67,7 @@ struct DesktopFolder: Sendable {
         }
         #endif
         if entry.showsPreview {
-            let request = QLThumbnailGenerator.Request(fileAt: entry.url, size: CGSize(width: 64, height: 64), scale: 2, representationTypes: .thumbnail)
+            let request = QLThumbnailGenerator.Request(fileAt: entry.url, size: CGSize(width: side, height: side), scale: 2, representationTypes: .thumbnail)
             if let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) { return made.nsImage }
         }
         return NSWorkspace.shared.icon(forFile: entry.url.path(percentEncoded: false))

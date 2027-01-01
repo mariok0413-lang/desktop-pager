@@ -7,9 +7,13 @@ struct Grid: Equatable, Sendable {
     /// 並べきれない時は、入るまで小さくする
     private(set) var scale: CGFloat = 1
 
-    init(size: CGSize, count: Int = 0) {
+    /// Finder の「表示オプション」で選んだアイコンの大きさに合わせる割合。大きくしても、下の名前までマスに収まるようにする
+    static func scale(iconSize: CGFloat) -> CGFloat { min(max(1 + (iconSize / 64 - 1) * 0.6, 0.6), 1.8) }
+
+    init(size: CGSize, count: Int = 0, scale: CGFloat = 1) {
         self.size = size
-        while columns * rows < count, scale > 0.4 { scale -= 0.05 }
+        self.scale = scale
+        while columns * rows < count, self.scale > 0.4 { self.scale -= 0.05 }
     }
 
     var step: CGSize { CGSize(width: Self.cell.width * scale, height: Self.cell.height * scale) }
