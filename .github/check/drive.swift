@@ -509,9 +509,23 @@ if part == "2" {
     let p = at(9, 5, open: false) // 作ったフォルダを避ける
     let source = "/tmp/paste-me.txt"; sh("echo hello > \(source)"); NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([URL(filePath: source) as NSURL])
     if deskChoose("項目をペースト", at: p) { pause(1); check("ペースト", FileManager.default.fileExists(atPath: root + "/Desktop/paste-me.txt")) } else { check("ペーストの項目", false) }
+    // ファイルのほかに、コピーした文字・画像・リンクも、Finder と同じように1つのファイルになる
+    let tiny = NSBitmapImageRep(data: NSImage(size: NSSize(width: 20, height: 20), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); return true }.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+    for (kind, ext, want) in [(NSPasteboard.PasteboardType.string, "txt", Data("見本の文字".utf8)), (.png, "png", tiny), (.URL, "webloc", Data("https://example.com/".utf8))] {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setData(want, forType: kind)
+        let chose = deskChoose("項目をペースト", at: p); pause(1)
+        let made = sh("ls \(root)/Desktop").split(separator: "\n").map(String.init).filter { $0.hasPrefix("ペースト") }
+        let got = made.first.flatMap { try? Data(contentsOf: URL(filePath: "\(root)/Desktop/\($0)")) }
+        let fits = ext == "webloc" ? got.flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) as? [String: String] } == ["URL": "https://example.com/"] : got == want
+        check("\(ext) をペースト", chose && made.count == 1 && made[0].hasSuffix(".\(ext)") && fits && item(made[0])?.0 == board()["current"] as? Int, "\(chose) \(made) \(made.map(place))")
+        for name in made { try? FileManager.default.removeItem(atPath: "\(root)/Desktop/\(name)") }; pause(1.5)
+    }
+    NSPasteboard.general.clearContents(); right(p); check("空の時は、ペーストを出さない", menuIsOpen() && find("項目をペースト") == nil); shot("blank-menu-empty"); key(53); pause(0.5)
+    NSPasteboard.general.declareTypes([.string, .init("org.nspasteboard.ConcealedType")], owner: nil); NSPasteboard.general.setString("secret", forType: .string); right(p); check("隠す印の付いた文字は、ペーストを出さない", menuIsOpen() && find("項目をペースト") == nil); key(53); pause(0.5); NSPasteboard.general.clearContents()
     right(p); if let q = find("整頓順序") { mouse(.mouseMoved, q); pause(0.3); click(q); pause(0.8); shot("arrange-menu"); if let n = find("名前") { click(n); pause(1.5) } else { check("名前で整頓の項目", false); key(53); key(53) } }
     let cur = board()["current"] as? Int ?? 0; let sorted = items(cur).sorted { a, b in let x = a["cell"] as! [String: Int], y = b["cell"] as! [String: Int]; return (x["column"]!, x["row"]!) < (y["column"]!, y["row"]!) }.map { $0["name"] as! String }
     check("名前で整頓", sorted.count > 2 && sorted == sorted.sorted { $0.localizedStandardCompare($1) == .orderedAscending } && place(sorted[0]).suffix(2) == [0, 0], "\(sorted)"); shot("arranged")
+    right(at(0, 0, open: false)); shot("icon-menu-marks"); key(53); pause(0.5)
     let was = shown().filter { $0.name == "Finder" && $0.layer == 0 }.count
     if deskChoose("情報を見る", at: p) { pause(1.5); shot("info"); check("情報を見る", shown().filter { $0.name == "Finder" && $0.layer == 0 }.count > was); sh("osascript -e 'tell application \"Finder\" to close information windows'") } else { check("情報の項目", false) }
     if deskChoose("壁紙を変更…", at: p) { pause(4); shot("wallpaper-settings"); check("壁紙を変更", shown().contains { $0.layer == 0 && $0.name.contains("Settings") }); sh("pkill 'System Settings'"); pause(1) } else { check("壁紙の項目", false) }

@@ -23,8 +23,7 @@ enum IconMenu {
         }
         let waiting = urls.filter(DesktopFolder.isInCloud)
         if !waiting.isEmpty { add("今すぐダウンロード") { waiting.forEach { try? FileManager.default.startDownloadingUbiquitousItem(at: $0) } } }
-        let count = FileWork.copied.count
-        if let folder, count > 0 { add(count == 1 ? "項目をペースト" : "\(count)項目をペースト") { FileWork.paste(into: folder, moves: false) } }
+        if let folder, let title = FileWork.pasteTitle { add(title) { FileWork.paste(into: folder, moves: false) } }
         menu.addItem(.separator())
         if !hasDisk { add("ゴミ箱に入れる", "trash") { FileWork.trash(urls) } } else if let only { add("取り出す") { FileWork.eject(only) } }
         menu.addItem(.separator())
@@ -135,8 +134,7 @@ enum DeskMenu {
         let menu = NSMenu(), model = desk.model, folder = model.folder.url
         func add(_ title: String, _ run: @escaping @MainActor () -> Void) { menu.addItem(ActionItem(title: title, run: run)) }
         add("新規フォルダ") { desk.newFolder(at: cell) }
-        let count = FileWork.copied.count
-        if count > 0 { add(count == 1 ? "項目をペースト" : "\(count)項目をペースト") { FileWork.paste(into: folder, moves: false) } }
+        if let title = FileWork.pasteTitle { add(title) { FileWork.paste(into: folder, moves: false) } }
         menu.addItem(.separator())
         add("情報を見る") { FileWork.info([folder]) }
         add("壁紙を変更…") { if let url = URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension") { NSWorkspace.shared.open(url) } }

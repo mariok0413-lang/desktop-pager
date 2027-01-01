@@ -81,7 +81,35 @@ enum FileWork {
     }
 
     static var copied: [URL] { NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
-    static func paste(into folder: URL, moves: Bool) { if copied.isEmpty { NSSound.beep() } else { bring(copied, into: folder, moves: moves) } }
+    static func paste(into folder: URL, moves: Bool) {
+        if !copied.isEmpty { return bring(copied, into: folder, moves: moves) }
+        guard let part = copiedPart, let data = part.data() else { return NSSound.beep() }
+        attempt("ペーストできませんでした") {
+            let to = free("ペースト \(Date.now.formatted(.verbatim("\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)", timeZone: .current, calendar: .current)))", part.ext, in: folder)
+            try data.write(to: to, options: .withoutOverwriting)
+            removeLater([to])
+        }
+    }
+
+    /// メニューに出す名前。ペーストできる物がない時は nil
+    static var pasteTitle: String? {
+        let count = copied.count
+        if count > 1 { return "\(count)項目をペースト" }
+        return count == 1 || copiedPart != nil ? "項目をペースト" : nil
+    }
+
+    /// コピーした画像・リンク・文字。Finder と同じように、1つのファイルとして置ける
+    private static var copiedPart: (ext: String, data: () -> Data?)? {
+        let board = NSPasteboard.general, types = Set(board.types ?? [])
+        // パスワード管理アプリが「隠す物」と印を付けた文字は、ファイルに残さない
+        guard !types.contains(.init("org.nspasteboard.ConcealedType")) else { return nil }
+        for (type, ext) in [(NSPasteboard.PasteboardType.png, ".png"), (.init("public.jpeg"), ".jpeg"), (.init("public.heic"), ".heic"), (.pdf, ".pdf"), (.tiff, ".tiff")] where types.contains(type) { return (ext, { board.data(forType: type) }) }
+        if types.contains(.URL) {
+            return (".webloc", { board.string(forType: .URL).flatMap { try? PropertyListSerialization.data(fromPropertyList: ["URL": $0], format: .xml, options: 0) } })
+        }
+        if types.contains(.rtf) { return (".rtf", { board.data(forType: .rtf) }) }
+        return types.contains(.string) ? (".txt", { board.string(forType: .string).map { Data($0.utf8) } }) : nil
+    }
 
     static func info(_ urls: [URL]) {
         let board = NSPasteboard(name: .init("DesktopPager.info"))
