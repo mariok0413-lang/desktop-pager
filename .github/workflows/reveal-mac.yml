@@ -20,10 +20,7 @@ jobs:
           P
           osascript -e 'tell application "System Events" to set picture of every desktop to "/tmp/p.png"'
           defaults write com.apple.WindowManager StandardHideDesktopIcons -bool true; sleep 3
-          mkdir -p Paper.app/Contents/MacOS; swiftc -swift-version 5 -o Paper.app/Contents/MacOS/Paper .github/check/paper.swift
-          plutil -create xml1 Paper.app/Contents/Info.plist; plutil -insert CFBundleIdentifier -string test.paper.$RANDOM Paper.app/Contents/Info.plist; plutil -insert CFBundleExecutable -string Paper Paper.app/Contents/Info.plist; plutil -insert LSUIElement -bool true Paper.app/Contents/Info.plist; codesign -fs - Paper.app
-          open Paper.app; sleep 6; cat /tmp/paper; screencapture -x shots/paper.png
-          swiftc -swift-version 5 -o reveal .github/check/reveal.swift; ./reveal shots
+          swiftc -swift-version 5 -o under .github/check/under.swift; ./under shots
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: reveal, path: shots, retention-days: 3 }
