@@ -38,7 +38,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         desktop?.desk.onPress = { [weak self] in self?.showing?.press() }
         desktop?.desk.onClick = { [weak self] in self?.showing?.click() }
         finderDrag = FinderDrag(model: model)
-        showing?.onReveal = { [weak self] in self?.desktop?.yields = $0 }
+        showing?.onReveal = { [weak self] in
+            self?.desktop?.yields = $0
+            self?.real.lendsClick = $0
+        }
         // 右クリックの「サービス」に、ファイルを渡せるようにする
         NSApp.registerServicesMenuSendTypes([.fileURL, .init("NSFilenamesPboardType")], returnTypes: [])
         #if DEBUG

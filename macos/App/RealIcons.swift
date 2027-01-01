@@ -12,6 +12,8 @@ final class RealIcons {
     private static let original = "realIconsBefore"
     private(set) var isHiding = false
     private var hasGuard = false
+    /// 本物のデスクトップに譲っている間。壁紙のクリックも Mac に任せて、そのまま閉じられるようにする
+    var lendsClick = false { didSet { if isHiding, lendsClick != oldValue, clickShowsDesktop { hide() } else if !clickShowsDesktop { lendsClick = false } } }
 
     /// 使っている途中で Mac の設定が変えられていても、呼ばれるたびに隠し直す
     func hide() {
@@ -25,7 +27,8 @@ final class RealIcons {
             saved.synchronize()
         }
         startGuard()
-        if Self.settings.contains(where: { Self.read($0) != $1 }) { Self.write(Self.settings.map(\.1)) }
+        let wanted = lendsClick ? [true, true, nil] : Self.settings.map(\.1)
+        if zip(Self.keys, wanted).contains(where: { Self.read($0) != $1 }) { Self.write(wanted) }
         isHiding = true
     }
 

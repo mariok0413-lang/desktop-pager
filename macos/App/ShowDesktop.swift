@@ -31,6 +31,10 @@ final class ShowDesktop {
     private var bareSince: Date?
     /// 押した時に、Mac の機能でデスクトップが出ていたか
     private var wasOut = false
+    /// 壁紙を押す前に使っていたアプリ
+    private var before: NSRunningApplication?
+    /// 壁紙のクリックから、Mac の機能でデスクトップを出してある間
+    private var isLent = false
 
     init(isShowing: @escaping () -> Bool, isActive: @escaping () -> Bool) {
         self.isShowing = isShowing
@@ -116,7 +120,10 @@ final class ShowDesktop {
     }
 
     /// 自前の画面の、何もない所が押された。押しただけで Mac が先に閉じることがあるので、その前の様子を覚える
-    func press() { wasOut = Self.isSystemOut(Self.windows()) }
+    func press() {
+        wasOut = Self.isSystemOut(Self.windows())
+        if !wasOut, let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
+    }
 
     /// Mac の「デスクトップを表示」の間だけ出る枠（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
     private static func isSystemOut(_ windows: [Window]) -> Bool { windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !isMission(windows) }
@@ -138,10 +145,37 @@ final class ShowDesktop {
             ActionLog.write("デスクトップを表示：Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
             // 出ている時に押して、もう閉じていれば、何もしない
             if wasOut == isNow { System.showDesktop() }
+            isLent = !wasOut
+            if wasOut { giveBack() }
             return wasOut = false
         }
         ActionLog.write("デスクトップを表示：アプリを隠して出す")
         hideAll()
+    }
+
+    /// デスクトップを閉じた後に、前に使っていたアプリでそのままキー操作ができるようにする
+    private func giveBack() {
+        guard let app = before, !app.isTerminated else { return }
+        before = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard NSApp.isActive, !Self.isSystemOut(Self.windows()) else { return }
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        }
+    }
+
+    /// デスクトップを出している間に、ほかのアプリへ切り替えた。Mac は、前に出ていたのが普通のアプリでないと、これを見落として出したままにする。
+    /// Mac が自分で閉じるのを待ってから、残っている時だけ閉じる
+    private func closeIfLeft(_ app: NSRunningApplication) {
+        guard isLent, app != .current, app.bundleIdentifier != Self.finder, app.activationPolicy == .regular else { return }
+        isLent = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard Self.isSystemOut(Self.windows()), NSWorkspace.shared.frontmostApplication == app else { return }
+            ActionLog.write("デスクトップを表示：ほかのアプリへ切り替えたので閉じる")
+            System.showDesktop()
+        }
     }
 
     private static let finder = "com.apple.finder"
@@ -200,6 +234,7 @@ final class ShowDesktop {
             center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 MainActor.assumeIsolated {
+                    if let app { self?.closeIfLeft(app) }
                     guard let self, self.isOut, let app, app != .current, app.bundleIdentifier != Self.finder, app.activationPolicy == .regular else { return }
                     // 隠している途中に、Mac が順番に前へ出した分は数えない
                     if Date.now.timeIntervalSince(self.outSince) > 1.5 { self.showAll(raises: false) }
@@ -232,7 +267,10 @@ final class ShowDesktop {
     /// 普段は、Mac が本物のアイコンの手前に覆いを置いている。それがある間は、何も調べなくてよい
     private func watch() {
         let windows = isOut ? Self.windows() : []
-        if isOut { follow(windows) }
+        if isOut {
+            follow(windows)
+            if Self.isSystemOut(windows) { overlapped() }
+        }
         guard isShowing(), !DeskPaper.shared.isLaid else { (cover, sawCover, bareSince) = (nil, false, nil); return set(false) }
         if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { bareSince = nil; return set(false) }
         let all = isOut ? windows : Self.windows()
@@ -243,6 +281,15 @@ final class ShowDesktop {
         let isBare = sawCover && !Self.isMission(all) && all.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }
         if !isBare { bareSince = nil } else if bareSince == nil { bareSince = .now }
         set(bareSince.map { Date.now.timeIntervalSince($0) > 1 } ?? false)
+    }
+
+    /// 自前で出している間に、指を広げるなどで Mac の機能も始まった。もう一度で閉じる時と同じなので、両方とも終わらせる
+    private func overlapped() {
+        showAll(raises: false)
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if Self.isSystemOut(Self.windows()) { System.showDesktop() }
+        }
     }
 
     private func set(_ on: Bool) {

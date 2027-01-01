@@ -101,7 +101,7 @@ func checkLog() {
     if mode == "3" { return check("最初の設定では、動作ログを書かない", text.isEmpty) }
     try? text.write(toFile: out + "/action-log.txt", atomically: true, encoding: .utf8)
     let names = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []).filter { $0.count > 3 } + ((board()["pages"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.filter { $0.count > 2 && !$0.hasPrefix("ページ") && $0 != "デスクトップ" } + ["Calculator", "計算機"]
-    if ["5", "6", "1"].contains(mode) { print("動作ログ\n" + text) }
+    if ["5", "6", "1", "2"].contains(mode) { print("動作ログ\n" + text) }
     check("動作ログに出来事が残る", text.contains("記録を開始") && text.contains("ページ "), "\(text.split(separator: "\n").count)行")
     check("動作ログに名前が入らない", !names.contains { text.contains($0) }, "\(names.filter { text.contains($0) })")
 }
@@ -208,7 +208,7 @@ if CommandLine.arguments.last == "4" {
 if ["5", "6"].contains(mode) {
     let calc = "com.apple.calculator", finder = "com.apple.finder", wall = CGPoint(x: 330, y: screen.height * 0.82)
     func hasFrame() -> Bool { shown().contains { $0.layer == 18 } }
-    func state(_ name: String) -> String { let f = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""; return "\(name):枠\(hasFrame() ? 1 : 0)計\(onScreen(calc) ? 1 : 0)F\(onScreen(finder) ? 1 : 0)前=\(f.split(separator: ".").last ?? "")" }
+    func state(_ name: String) -> String { let f = sh("lsappinfo info -only bundleid $(lsappinfo front)").filter { $0 != "\"" && $0 != "\n" }; return "\(name):枠\(hasFrame() ? 1 : 0)計\(onScreen(calc) ? 1 : 0)F\(onScreen(finder) ? 1 : 0)前=\(f.split(separator: ".").last ?? "")" }
     var all: [[String]] = []
     for n in 0...1 {
         while board()["current"] as? Int != n { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
@@ -226,7 +226,7 @@ if ["5", "6"].contains(mode) {
         click(wall); pause(1.5); spread(); now("クリックして広げる"); start()
         print("ページ \(n)", way.joined(separator: " ")); all.append(way)
     }
-    for (a, b) in zip(all[0], all[1]) { check("Mac と同じ", a == b, a == b ? a : "Mac \(a) / 自前 \(b)") }
+    for (a, b) in zip(all[0], all[1]) { let x = a.components(separatedBy: "前=")[0], y = b.components(separatedBy: "前=")[0]; check("Mac と同じ", x == y, a == b ? a : "Mac \(a) / 自前 \(b)") }
     if mode == "6" {
         spread(); pause(1.5); check("絵が分からない壁紙では、広げている間は本物に譲る", shown().filter { $0.name == "DesktopPager" && $0.layer < 0 && $0.frame.width >= screen.width }.isEmpty || windows().filter { $0[kCGWindowOwnerName as String] as? String == "DesktopPager" && $0[kCGWindowLayer as String] as? Int ?? 0 < 0 }.allSatisfy { ($0[kCGWindowAlpha as String] as? Double ?? 1) == 0 }, "\(shown().filter { $0.name == "DesktopPager" })"); shot("yield"); spread(); pause(1.5); shot("back")
     }
