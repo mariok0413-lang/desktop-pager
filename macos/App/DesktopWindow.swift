@@ -272,7 +272,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? [.move, .copy, .link] : [.copy, .link, .generic, .move, .delete]
+        context == .withinApplication ? [.move, .copy, .link, .generic] : [.copy, .link, .generic, .move, .delete]
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
@@ -313,17 +313,17 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     /// ほかのアプリから来た物は、Finder と同じように、同じディスクなら移動、違うディスクならコピーにする
     private func operation(_ sender: any NSDraggingInfo) -> NSDragOperation {
         guard model.isShowing else { return [] }
-        // Option を押している間は「コピー」だけ、⌘ と Option なら「エイリアス」だけが残る
+        // Option を押している間は「コピー」だけ、⌘ なら「移動」を表す generic だけ、両方なら「エイリアス」だけが残る
         let mask = sender.draggingSourceOperationMask
         target = receiver(sender)
         if let url = target.flatMap({ model.url($0.name) }).map(Self.original), let first = Self.files(sender).first {
             if url.pathExtension == "app" { return mask.contains(.generic) ? .generic : mask.contains(.link) ? .link : .copy }
-            return mask.contains(.move) && isSameDisk(first, url) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : []
+            return mask.contains(.move) && isSameDisk(first, url) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : mask.contains(.generic) ? .generic : []
         }
         if !model.dragging.isEmpty || !model.names(in: sender.draggingPasteboard).isEmpty { return mask.contains(.move) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : .generic }
         if sender.draggingPasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self]) { return .copy }
         guard let first = Self.files(sender).first else { return [] }
-        return isSameDisk(first, model.folder.url) && mask.contains(.move) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : []
+        return isSameDisk(first, model.folder.url) && mask.contains(.move) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : mask.contains(.generic) ? .generic : []
     }
 
     /// フォルダの上で少し待つと、そのフォルダが開く
@@ -343,7 +343,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         let files = Self.files(sender)
         if let url = target.flatMap({ model.url($0.name) }).map(Self.original), !files.isEmpty {
             target = nil
-            if url.pathExtension == "app" { NSWorkspace.shared.open(files, withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) } else { FileWork.bring(files, into: url, moves: way == .move) }
+            if url.pathExtension == "app" { NSWorkspace.shared.open(files, withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) } else { FileWork.bring(files, into: url, moves: way == .move || way == .generic) }
             return true
         }
         let cell = model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y)), here = model.names(in: sender.draggingPasteboard)
@@ -360,7 +360,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
             for one in promised { one.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: .init()) { _, _ in } }
             return true
         }
-        FileWork.bring(files, into: folder, moves: way == .move)
+        FileWork.bring(files, into: folder, moves: way == .move || way == .generic)
         return true
     }
 
