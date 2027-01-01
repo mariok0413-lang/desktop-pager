@@ -32,7 +32,7 @@ public static class M {
   public static void WinD(){keybd_event(0x5B,0,0,UIntPtr.Zero);Key(0x44);keybd_event(0x5B,0,2,UIntPtr.Zero);}
 }
 '@
-Add-Type -ReferencedAssemblies Microsoft.CSharp, System.Runtime.InteropServices, System.Linq.Expressions, System.Runtime, System.Console -TypeDefinition @'
+Add-Type -ReferencedAssemblies System.Collections, Microsoft.CSharp, System.Runtime.InteropServices, System.Linq.Expressions, System.Runtime, System.Console -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISvc { [PreserveSig] int QueryService(ref Guid s, ref Guid r, out IntPtr o); }
 public static class Real {
