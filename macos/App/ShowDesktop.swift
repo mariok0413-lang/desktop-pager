@@ -37,7 +37,6 @@ final class ShowDesktop {
     private var recent: (app: NSRunningApplication, time: Date)?
     /// 壁紙のクリックから、Mac の機能でデスクトップを出してある間
     private var isLent = false
-    private var pace = ClickPace()
     /// Mac に頼んだばかりで、まだ画面に表れていないかもしれない結果
     private var asked: (isOut: Bool, time: Date)?
     private var turns = 0
@@ -121,7 +120,7 @@ final class ShowDesktop {
         guard let start = pressed else { return }
         pressed = nil
         let mouse = NSEvent.mouseLocation
-        guard hypot(mouse.x - start.x, mouse.y - start.y) < 4, pace.acts(event.timestamp) else { return } // 囲んで選ぶ動きと、続けて押した2回目
+        guard hypot(mouse.x - start.x, mouse.y - start.y) < 4, ClickPace.shared.acts(event.timestamp) else { return } // 囲んで選ぶ動きと、続けて押した2回目
         toggle()
     }
 

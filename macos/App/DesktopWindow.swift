@@ -94,10 +94,13 @@ final class DesktopWindow {
 }
 
 /// 素早く続けて押した時の数え方。Mac の壁紙のクリックと同じで、すぐ後の2回目だけを無視し、3回目はまた効く
+@MainActor
 struct ClickPace {
+    /// 広がる動きの間は、2回目が自前の画面ではなく Mac の側に届く。どちらに届いても、続けて数える
+    static var shared = ClickPace()
     private var last: TimeInterval?
     mutating func acts(_ time: TimeInterval) -> Bool {
-        if let last, time - last < 0.33 { self.last = nil; return false }
+        if let last, time - last < 0.4 { self.last = nil; return false }
         last = time
         return true
     }
@@ -149,7 +152,6 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     var anchor: String?
     /// 名前を打って選ぶ時の、続けて打った文字
     var typed: (text: String, time: TimeInterval) = ("", 0)
-    private var pace = ClickPace()
     /// 名前を変更しているアイコン
     weak var editing: IconView?
     /// iPhone から読み込んだ物を入れる所
@@ -426,7 +428,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         box.removeFromSuperview()
         ActionLog.write("余白を放した 動かした=\(press?.moved ?? false) 回数=\(event.clickCount)")
         // 選んでいた物を外すためのクリックでは、アプリを隠さない
-        if let press, !press.moved, pace.acts(event.timestamp) { onClick() }
+        if let press, !press.moved, ClickPace.shared.acts(event.timestamp) { onClick() }
         press = nil
     }
 
