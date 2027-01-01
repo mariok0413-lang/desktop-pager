@@ -92,7 +92,7 @@ func doublePaper() {
     let to = CGImageDestinationCreateWithURL(file as CFURL, "public.tiff" as CFString, 2, nil)!; CGImageDestinationAddImage(to, image, nil); CGImageDestinationAddImage(to, image, nil); print("2枚の絵", CGImageDestinationFinalize(to))
     do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
 }
-if ["1", "4", "5", "8", "11"].contains(mode) { paper(0.3); pause(2) }
+if ["1", "4", "5", "8", "11", "13"].contains(mode) { paper(0.3); pause(2) }
 // 壁紙の画像を自分で選んだ時
 if mode == "9" {
     doublePaper(); pause(2); let to = URL.applicationSupportDirectory.appending(path: "DesktopPager"); try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
@@ -269,6 +269,25 @@ if mode == "7" {
     pause(3); let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""
     check("代わりの絵を、本当の壁紙と思い込まない", text.contains("記録を開始") && !text.contains("壁紙の下敷き：auto"), text)
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
+// 素早く続けてクリックした時も、最初のページ（Mac そのまま）と同じ結果になるか
+if mode == "13" {
+    let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
+    sh("open -a Calculator"); pause(3)
+    func tap(_ n: Int) { for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: wall, mouseButton: .left)!; e.setIntegerValueField(.mouseEventClickState, value: Int64(n)); e.post(tap: .cghidEventTap); pause(0.03) } }
+    var all: [[String]] = []
+    for page in 0...1 {
+        for _ in 0..<5 where board()["current"] as? Int != page { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1) }
+        var way: [String] = []
+        for gap in [0.12, 0.2, 0.25, 0.42, 0.6, 0.9] { for n in 1...6 {
+            if !onScreen(calc) { spread(); pause(1.5) }; sh("open -a Calculator"); pause(0.8)
+            for k in 1...n { tap(gap < 0.5 ? k : 1); pause(gap - 0.06) }
+            pause(1.6); way.append("間\(gap)×\(n)=\(onScreen(calc) ? "戻る" : "出る")")
+        } }
+        all.append(way)
+    }
+    for (a, b) in zip(all[0], all[1]) { check("素早いクリックが Mac と同じ", a == b, "Mac \(a) / 自前 \(b)") }
+    checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // デスクトップを広げたり、ページを替えたりをくり返した後も、どのページでも壁紙のクリックが効くか。12番は、壁紙の絵が分からない時
 if ["11", "12"].contains(mode) {

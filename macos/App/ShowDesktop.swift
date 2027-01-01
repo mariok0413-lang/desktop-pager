@@ -37,6 +37,10 @@ final class ShowDesktop {
     private var recent: (app: NSRunningApplication, time: Date)?
     /// 壁紙のクリックから、Mac の機能でデスクトップを出してある間
     private var isLent = false
+    private var pace = ClickPace()
+    /// Mac に頼んだばかりで、まだ画面に表れていないかもしれない結果
+    private var asked: (isOut: Bool, time: Date)?
+    private var turns = 0
 
     init(isShowing: @escaping () -> Bool, isActive: @escaping () -> Bool) {
         self.isShowing = isShowing
@@ -73,7 +77,7 @@ final class ShowDesktop {
         pressed = nil
         let keys = event.modifierFlags.intersection([.control, .command, .option, .shift])
         if keys == .control { return right(event) }
-        guard isActive(), event.clickCount == 1, keys.isEmpty, isOnWallpaper() else { return }
+        guard isActive(), keys.isEmpty, isOnWallpaper() else { return }
         pressed = NSEvent.mouseLocation
         press()
     }
@@ -117,17 +121,20 @@ final class ShowDesktop {
         guard let start = pressed else { return }
         pressed = nil
         let mouse = NSEvent.mouseLocation
-        guard hypot(mouse.x - start.x, mouse.y - start.y) < 4 else { return } // 囲んで選ぶ動き
+        guard hypot(mouse.x - start.x, mouse.y - start.y) < 4, pace.acts(event.timestamp) else { return } // 囲んで選ぶ動きと、続けて押した2回目
         toggle()
     }
 
     /// 自前の画面の、何もない所が押された。押しただけで Mac が先に閉じることがあるので、その前の様子を覚える
     func press() {
-        wasOut = Self.isSystemOut(Self.windows())
+        wasOut = soon ?? Self.isSystemOut(Self.windows())
         guard !wasOut else { return }
         remember()
         before = recent.flatMap { Date.now.timeIntervalSince($0.time) < 0.5 ? $0.app : nil }
     }
+
+    /// 素早く続けて押した時は、画面の様子より、頼んだ結果の方が正しい
+    private var soon: Bool? { asked.flatMap { Date.now.timeIntervalSince($0.time) < 0.45 ? $0.isOut : nil } }
 
     private func remember() {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current { recent = (front, .now) }
@@ -150,11 +157,16 @@ final class ShowDesktop {
 
     func toggle() {
         if isOut { return showAll() }
-        let isNow = Self.isSystemOut(Self.windows())
+        let isNow = soon ?? Self.isSystemOut(Self.windows())
+        turns += 1
         if DeskPaper.shared.isLaid && !System.isBroken || wasOut || isNow {
             ActionLog.write("デスクトップを表示：Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
             // 出ている時に押して、もう閉じていれば、何もしない
-            if wasOut == isNow { System.showDesktop(); if !wasOut { confirm() } }
+            if wasOut == isNow {
+                System.showDesktop()
+                asked = (!wasOut, .now)
+                if !wasOut { confirm() }
+            }
             isLent = !wasOut
             if wasOut { giveBack() }
             return wasOut = false
@@ -166,10 +178,11 @@ final class ShowDesktop {
     /// Mac の機能で出なかった時に、何も起きないままにしない。この後は、アプリを隠す方法に替える
     private func confirm() {
         let before = Self.seen()
+        let turn = turns
         guard !before.isEmpty else { return } // ウインドウがないと、出たかどうかを見分けられない
         Task {
             try? await Task.sleep(for: .milliseconds(1200))
-            guard !isOut, isLent, !Self.isSystemOut(Self.windows()), Self.seen() == before else { return }
+            guard turn == turns, !isOut, isLent, !Self.isSystemOut(Self.windows()), Self.seen() == before else { return }
             ActionLog.write("デスクトップを表示：Mac の機能で出なかったので、アプリを隠して出す")
             System.isBroken = true
             isLent = false
