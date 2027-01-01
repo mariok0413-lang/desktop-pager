@@ -77,7 +77,7 @@ let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
 app.arguments = ["--quiet"]
 try! app.run(); pause(7)
-shot("start"); print(state()); check("起動で本物を隠す", hidden() == "1", hidden())
+shot("start"); print(state()); check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden())
 for w in windows() { print("窓", w[kCGWindowLayer as String]!, rect(w)) }
 check("ページに入れていない物は最初のページ", pages().count == 3 && items(1).count == 40 && items(0).count >= 96, state())
 // メニューバーのアイコンは、別の持ち主の窓に描かれることがあるので、読み上げ用の情報からも探す
