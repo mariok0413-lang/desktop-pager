@@ -20,6 +20,7 @@ final class DeskPaper {
     var isReady: Bool { isLaid || wants && source != .none }
     @ObservationIgnored private var windows: [NSWindow] = []
     @ObservationIgnored private var wants = false
+    @ObservationIgnored private var isBehind = false
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var laid: [Plan] = []
     @ObservationIgnored private var kept: (plans: [Plan], images: [CGImage])?
@@ -50,19 +51,22 @@ final class DeskPaper {
     func refresh() {
         let plans = NSScreen.screens.map(Self.plan), next: Source = plans.contains { $0 == nil } || plans.isEmpty ? .none : plans.contains { $0?.isPicked == true } ? .picked : .auto
         if source != next { source = next; ActionLog.write("壁紙の下敷き：\(next)") }
-        guard wants, next != .none else { return clear() }
+        if !wants { clear() }
+        guard next != .none else { return clear() }
         let ready = plans.compactMap { $0 }
-        guard ready != laid || !isLaid else { return }
+        // 最初のページにいる間も絵は読んでおき、ページを替えた瞬間から敷けるようにする
+        guard wants ? ready != laid || !isLaid : ready != kept?.plans else { return check() }
         turn += 1
         // 前に読んだ絵のままなら、ページを替えた瞬間から敷ける
         if let kept, kept.plans == ready { laid = ready; return lay(zip(ready, kept.images).map { ($0, $1) }) }
         let now = turn
         Task {
             let images = await Task.detached { ready.map(Self.load) }.value
-            guard now == turn, wants else { return }
+            guard now == turn else { return }
             guard !images.contains(where: { $0 == nil }) else { source = .none; return clear() }
             let found = images.compactMap { $0 }
             kept = (ready, found)
+            guard wants else { return }
             lay(zip(ready, found).map { ($0, $1) })
             laid = ready
         }
@@ -100,6 +104,19 @@ final class DeskPaper {
         }
         old.forEach { $0.orderOut(nil) }
         isLaid = true
+    }
+
+    /// 本物のアイコンや覆いより後ろに回っていないかを見る。回っていたら、記録して前へ戻す
+    private func check() {
+        guard isLaid, let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return }
+        let low = Int(CGWindowLevelForKey(.desktopIconWindow)), mine = Set(windows.map(\.windowNumber))
+        func number(_ w: [String: Any]) -> Int { w[kCGWindowNumber as String] as? Int ?? 0 }
+        let last = all.lastIndex { mine.contains(number($0)) }, real = all.firstIndex { ($0[kCGWindowLayer as String] as? Int ?? 0) <= low && !mine.contains(number($0)) }
+        let isFine = all.filter { mine.contains(number($0)) }.count == mine.count && (last ?? 0) < (real ?? .max)
+        if isFine { return isBehind = false }
+        if !isBehind { ActionLog.write("壁紙の下敷き：本物のアイコンより後ろに回っていた") }
+        isBehind = true
+        windows.forEach { $0.orderFrontRegardless() }
     }
 
     /// 本物のアイコンの1段上。自前のアイコンの画面は、さらに1段上（DesktopWindow）

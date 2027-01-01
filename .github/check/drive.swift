@@ -89,7 +89,12 @@ func doublePaper() {
     let to = CGImageDestinationCreateWithURL(file as CFURL, "public.tiff" as CFString, 2, nil)!; CGImageDestinationAddImage(to, image, nil); CGImageDestinationAddImage(to, image, nil); print("2枚の絵", CGImageDestinationFinalize(to))
     do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
 }
-if ["1", "4", "5"].contains(mode) { paper(0.3); pause(2) }
+if ["1", "4", "5", "8"].contains(mode) { paper(0.3); pause(2) }
+// 壁紙の画像を自分で選んだ時
+if mode == "9" {
+    doublePaper(); pause(2); let to = URL.applicationSupportDirectory.appending(path: "DesktopPager"); try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+    try! FileManager.default.copyItem(at: URL(filePath: root + "/gray0.3.png"), to: to.appending(path: "wallpaper-image"))
+}
 if ["2", "6"].contains(mode) { doublePaper(); pause(2) }
 // 「写真」などの壁紙で、Mac が代わりに返す決まった絵
 if mode == "7" { do { try NSWorkspace.shared.setDesktopImageURL(URL(filePath: "/System/Library/CoreServices/DefaultDesktop.heic"), for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3) }
@@ -147,6 +152,45 @@ func onScreen(_ id: String) -> Bool {
     guard let pid = running(id)?.processIdentifier else { return false }
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
     return all.contains { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && { let r = rect($0).intersection(screen); return r.width > 40 && r.height > 40 }($0) }
+}
+// いろいろな操作をばらばらの順番で続けて、元のアイコンが重なって見える瞬間がないかを探す
+if ["8", "9"].contains(mode) {
+    let wall = CGPoint(x: 330, y: screen.height * 0.82), icon = Int(CGWindowLevelForKey(.desktopIconWindow))
+    func hasFrame() -> Bool { shown().contains { $0.layer == 18 && $0.name == "WindowManager" } }
+    func page() -> Int { board()["current"] as? Int ?? 0 }
+    func hides() -> Bool { let all = shown(); guard let m = all.lastIndex(where: { $0.name == "DesktopPager" && $0.layer == icon + 1 && $0.frame.width >= screen.width }) else { return false }; return all.indices.filter { all[$0].layer <= icon }.allSatisfy { $0 > m } }
+    func picture(_ n: String) -> NSBitmapImageRep { shot(n); return NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: "\(out)/\(String(format: "%02d", shots))-\(n).png")))! }
+    func unlike(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Double {
+        var worst = 0.0; for x in stride(from: 0.04, to: 0.5, by: 0.006) { for y in stride(from: 0.08, to: 0.8, by: 0.01) { let p = (Int(x * Double(a.pixelsWide)), Int(y * Double(a.pixelsHigh))); worst = max(worst, abs(Double(a.colorAt(x: p.0, y: p.1)!.greenComponent - b.colorAt(x: p.0, y: p.1)!.greenComponent))) } }
+        return worst
+    }
+    var seed: UInt64 = mode == "8" ? 20270101 : 77; func next(_ n: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(n)) }
+    sh("osascript -e 'tell application id \"com.apple.finder\" to close every window'"); mouse(.mouseMoved, wall); pause(1)
+    while page() != 1 { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1) }; mouse(.mouseMoved, wall); pause(1); let clean = picture("clean")
+    var looks = 0, slips: [String] = [], seen: [String] = [], slow = 0.0, trail: [String] = []; let end = Date.now.addingTimeInterval(420)
+    for n in 0..<90 where Date.now < end {
+        let old = page(), what = ["広げる", "壁紙", "続けて広げる", "次へ", "前へ", "ミッション", "電卓", "フォルダ", "広げて次へ"][next(9)]; trail.append("\(what)@\(old + 1)")
+        func arrow(_ x: CGFloat) { let p = CGPoint(x: x, y: 15); mouse(.mouseMoved, p); mouse(.leftMouseDown, p); mouse(.leftMouseUp, p) }
+        switch what {
+        case "広げる": spread()
+        case "壁紙": mouse(.mouseMoved, wall); mouse(.leftMouseDown, wall); mouse(.leftMouseUp, wall)
+        case "続けて広げる": spread(); pause(0.15); spread(); pause(0.15); spread()
+        case "次へ": arrow(trayRect().maxX - 14)
+        case "前へ": arrow(trayRect().minX + 14)
+        case "ミッション": _ = mission(); key(53)
+        case "電卓": sh("open -a Calculator")
+        case "フォルダ": sh("open /Applications")
+        default: spread(); pause(0.2); arrow(trayRect().maxX - 14)
+        }
+        // 最初のページから移った時に、敷かれるまでの時間
+        if old == 0 { let from = Date.now; while page() == 0, Date.now.timeIntervalSince(from) < 0.8 { usleep(10_000) }; if page() != 0 { let t = Date.now; while !hides(), Date.now.timeIntervalSince(t) < 2 { usleep(10_000) }; slow = max(slow, Date.now.timeIntervalSince(t)) } }
+        for _ in 0..<10 { if page() != 0 { looks += 1; if !hides(), page() != 0 { slips.append(trail.suffix(3).joined(separator: "→")) } }; pause(0.1) }
+        if page() != 0, hasFrame(), !inMission() { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); if d > 0.03 { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
+    }
+    print("操作", trail.count, trail.joined(separator: " ")); print("敷かれるまで最長", slow)
+    check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); check("ページを替えてすぐ敷かれる", slow < 0.15, "\(slow)")
+    let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""; check("後ろに回った記録がない", !text.contains("後ろに回っていた"))
+    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 「デスクトップを表示」の間の枠を、本物（最初のページ）と自前（ページ 2）で点ごとに比べる
 if CommandLine.arguments.last == "4" {
