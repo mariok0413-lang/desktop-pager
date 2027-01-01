@@ -33,6 +33,8 @@ final class ShowDesktop {
     private var wasOut = false
     /// 壁紙を押す前に使っていたアプリ
     private var before: NSRunningApplication?
+    /// 最後に前に出ていた、ほかのアプリ。押したとたんに自分が前に出て、押した時にはもう分からないことがある
+    private var recent: (app: NSRunningApplication, time: Date)?
     /// 壁紙のクリックから、Mac の機能でデスクトップを出してある間
     private var isLent = false
 
@@ -44,7 +46,7 @@ final class ShowDesktop {
             if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { event in MainActor.assumeIsolated { work(event) } }) { monitors.append(m) }
         }
         follow()
-        let check = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
+        let check = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.remember(); self?.watch() } }
         check.tolerance = 0.02
         RunLoop.main.add(check, forMode: .common)
         timer = check
@@ -122,7 +124,13 @@ final class ShowDesktop {
     /// 自前の画面の、何もない所が押された。押しただけで Mac が先に閉じることがあるので、その前の様子を覚える
     func press() {
         wasOut = Self.isSystemOut(Self.windows())
-        if !wasOut, let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
+        guard !wasOut else { return }
+        remember()
+        before = recent.flatMap { Date.now.timeIntervalSince($0.time) < 0.5 ? $0.app : nil }
+    }
+
+    private func remember() {
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { recent = (front, .now) }
     }
 
     /// Mac の「デスクトップを表示」の間だけ出る枠（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
@@ -187,9 +195,16 @@ final class ShowDesktop {
         before = nil
         Task {
             try? await Task.sleep(for: .milliseconds(350))
-            guard NSApp.isActive, !Self.isSystemOut(Self.windows()) else { return }
-            NSApp.yieldActivation(to: app)
-            app.activate()
+            // Mac が閉じ終わるまでの時間は、その時の忙しさで変わる。一度で移らないこともあるので、移るまで確かめる
+            for _ in 0..<20 {
+                guard NSApp.isActive, !isLent, !isOut, !app.isTerminated else { return }
+                if !Self.isSystemOut(Self.windows()) {
+                    NSApp.yieldActivation(to: app)
+                    app.activate()
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            ActionLog.write("デスクトップを表示：前のアプリに戻せなかった")
         }
     }
 

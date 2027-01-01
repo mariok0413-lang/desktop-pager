@@ -114,7 +114,7 @@ final class DeskPaper {
     }
 
     /// 本物のアイコンや覆いより後ろに回っていないかを見る。回っていたら、記録して前へ戻す
-    private func check() {
+    private func check(isSure: Bool = false) {
         guard isLaid, let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return }
         let low = Int(CGWindowLevelForKey(.desktopIconWindow)), mine = Set(windows.map(\.windowNumber))
         func number(_ w: [String: Any]) -> Int { w[kCGWindowNumber as String] as? Int ?? 0 }
@@ -123,6 +123,11 @@ final class DeskPaper {
         let last = all.lastIndex { mine.contains(number($0)) }, real = all.firstIndex { ($0[kCGWindowLayer as String] as? Int ?? 0) <= low && !mine.contains(number($0)) }
         let isFine = all.filter { mine.contains(number($0)) }.count == mine.count && (last ?? 0) < (real ?? .max)
         if isFine { return isBehind = false }
+        // 全画面への切り替わりの途中は、並びが一時的に入れ替わって見える。少し後にもう一度見て、続いている時だけ直す
+        guard isSure else {
+            Task { try? await Task.sleep(for: .seconds(1)); check(isSure: true) }
+            return
+        }
         if !isBehind { ActionLog.write("壁紙の下敷き：本物のアイコンより後ろに回っていた") }
         isBehind = true
         windows.forEach { $0.orderFrontRegardless() }

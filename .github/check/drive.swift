@@ -478,7 +478,13 @@ sh("open /Applications"); pause(2); sh("open -a Calculator"); pause(3); _ = unti
 let empty = CGPoint(x: 330, y: screen.height * 0.82); shot("apps")
 check("（準備）アプリの窓が出ている", onScreen(calc) && onScreen(finder))
 click(empty); check("壁紙のクリックでデスクトップが出る", until(5) { !onScreen(calc) && !onScreen(finder) }); pause(0.5); shot("wallpaper-click"); check("本物のアイコンは出ない", veiled(), hidden())
-click(empty); check("もう一度のクリックで全部戻る", until(5) { onScreen(calc) && onScreen(finder) }); pause(0.7); shot("wallpaper-again"); check("一番手前のアプリも戻る", NSWorkspace.shared.frontmostApplication?.bundleIdentifier == calc, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+click(empty); check("もう一度のクリックで全部戻る", until(5) { onScreen(calc) && onScreen(finder) }); pause(0.7); shot("wallpaper-again")
+func front() -> String { pause(0.02); return NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "" }
+check("一番手前のアプリも戻る", until(3) { front() == calc }, front())
+// 押してから戻るまでの間合いを変えて、くり返す
+var lost: [Int] = []
+for n in 1...10 { click(empty); _ = until(5) { !onScreen(calc) }; pause([0.1, 0.4, 0.8, 1.5][n % 4]); click(empty); _ = until(5) { onScreen(calc) }; if !until(3, { front() == calc }) { lost.append(n) }; pause([0.9, 1.2][n % 2]) }
+check("くり返しても、使っていたアプリに戻る", lost.isEmpty, "\(lost)")
 // 録画中の「スクリーンショット」のような、画面全体を覆う透明な窓があっても動くか
 if part == "2" {
     NSApplication.shared.setActivationPolicy(.accessory)
