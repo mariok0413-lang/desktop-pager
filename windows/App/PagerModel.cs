@@ -23,6 +23,7 @@ internal sealed class PagerModel
         public string Theme { get; set; } = AppTheme.System.Key();
         public DateTime? FirstUse { get; set; }
         public bool AnsweredReviewNotice { get; set; }
+        public bool KeepsLog { get; set; }
     }
 
     public static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopPager");
@@ -102,6 +103,7 @@ internal sealed class PagerModel
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             if (mine != _reading) return;
+            if (!IsDenied) ActionLog.Write("デスクトップを読めない");
             IsDenied = true;
             Changed?.Invoke();
             return;
@@ -112,6 +114,7 @@ internal sealed class PagerModel
         if (read.All(e => e.File.Name.StartsWith("::")) && Board.Pages.Any(p => p.Items.Any(i => !i.IsSpecial))) _store.KeepCopy();
         var known = IsReady ? Entries.Keys.ToHashSet() : null;
         Entries = read.ToDictionary(e => e.File.Name);
+        if (IsDenied || !IsReady) ActionLog.Write($"デスクトップを読めた {read.Count}個");
         (IsDenied, IsReady) = (false, true);
         if (!Change(b => b.Sync(read.Select(e => e.File).ToList(), new Grid(Area.Width, Area.Height).Capacity))) Changed?.Invoke();
         if (known is not null && _next is { } next)
@@ -163,8 +166,9 @@ internal sealed class PagerModel
         next.Settle(count => new Grid(Area.Width, Area.Height, count, IconScale));
         var text = BoardStore.Text(next);
         if (text == BoardStore.Text(Board)) return false;
+        if (next.Current != Board.Current || next.IsOn != Board.IsOn || next.Pages.Count != Board.Pages.Count) ActionLog.Write($"ページ {next.Current + 1}/{next.Pages.Count} ページ分け={next.IsOn}");
         Board = next;
-        if (_canSave) try { _store.Save(text); SaveFailed = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveFailed = true; }
+        if (_canSave) try { _store.Save(text); SaveFailed = false; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { SaveFailed = true; ActionLog.Write("分け方を保存できなかった"); }
         Changed?.Invoke();
         return true;
     }
@@ -244,6 +248,8 @@ internal sealed class PagerModel
     }
 
     public Saved Settings => _saved;
+
+    public bool KeepsLog { get => _saved.KeepsLog; set { _saved.KeepsLog = value; SaveSettings(); ActionLog.Set(value); } }
 
     public AppTheme Theme
     {

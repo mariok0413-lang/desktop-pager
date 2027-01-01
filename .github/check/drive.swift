@@ -172,8 +172,16 @@ if CommandLine.arguments.last == "4" {
     // アプリの窓がある時
     let calc = "com.apple.calculator"; sh("open -a Calculator"); pause(3)
     click(wall); check("窓を隠して枠が出る", until(4) { !onScreen(calc) && hasFrame() }); pause(1); click(wall); check("戻ると枠が消える", until(4) { onScreen(calc) && !hasFrame() }); pause(1)
-    click(wall); pause(2.5); sh("open /Applications"); check("新しい窓を開くと、枠が消えて全部戻る", until(5) { onScreen(calc) && onScreen("com.apple.finder") && !hasFrame() }); pause(1)
-    click(wall); pause(2.5); check("枠が出ている", hasFrame()); print("ミッションコントロール", mission(), "枠", hasFrame()); key(53); pause(2); print("終わった後の枠", hasFrame(), order()); if !onScreen(calc) { click(wall) }; check("最後に全部戻る", until(4) { onScreen(calc) && !hasFrame() }, "\(order())")
+    // 新しい窓とミッションコントロールは、最初のページ（Mac そのまま）と同じ動きになるか
+    sh("open /Applications"); pause(2); var ways: [[String]] = []
+    for n in 0...1 {
+        go(n); pause(1); sh("open -a Calculator"); pause(2); mouse(.mouseMoved, wall); var way: [String] = []
+        func now() { way.append("枠\(hasFrame()) 計算機\(onScreen(calc)) Finder\(onScreen("com.apple.finder"))") }
+        now(); spread(); pause(2); now(); sh("open /System/Applications"); pause(2.5); now()
+        if hasFrame() { spread(); pause(2) }; now(); spread(); pause(2); now(); print("ミッションコントロール", mission()); now(); key(53); pause(2); now()
+        if hasFrame() { spread(); pause(2) }; now(); print("ページ \(n)", way); ways.append(way)
+    }
+    check("新しい窓とミッションコントロールが、最初のページと同じ", ways[0] == ways[1])
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 壁紙の最初のクリックだけを、短く試す

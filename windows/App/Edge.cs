@@ -132,6 +132,7 @@ internal sealed class Edge
         _panel.Width = Width + 8 + Room;
         _panel.Height = area.Height / s;
         _panel.Position = new((int)(area.Right - _panel.Width * s), area.Y);
+        if (!IsOpen) ActionLog.Write("パネルを開いた");
         IsOpen = true;
         _clicks ??= Native.WatchClicks(ClickedOutside);
         _panel.Show();
@@ -146,6 +147,7 @@ internal sealed class Edge
     {
         if (!IsOpen) return;
         IsOpen = false;
+        ActionLog.Write("パネルを閉じた");
         if (_clicks is { } clicks) Native.UnhookWindowsHookEx(clicks.Hook);
         _clicks = null;
         _model.Edit(null);

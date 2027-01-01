@@ -135,20 +135,13 @@ final class ShowDesktop {
         if isOut { return showAll() }
         let isNow = Self.isSystemOut(Self.windows())
         if DeskPaper.shared.isLaid || wasOut || isNow {
-            Self.note("Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
+            ActionLog.write("デスクトップを表示：Mac の機能で切り替え 押した時=\(wasOut) 今=\(isNow)")
             // 出ている時に押して、もう閉じていれば、何もしない
             if wasOut == isNow { System.showDesktop() }
             return wasOut = false
         }
-        Self.note("自前で出す 前=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
+        ActionLog.write("デスクトップを表示：アプリを隠して出す")
         hideAll()
-    }
-
-    /// 確認の時だけ、動きを書き出す
-    private static func note(_ text: @autoclosure () -> String) {
-        #if DEBUG
-        NSLog("%@", "デスクトップを表示：" + text())
-        #endif
     }
 
     private static let finder = "com.apple.finder"
@@ -188,6 +181,7 @@ final class ShowDesktop {
     func showAll(raises: Bool = true) {
         guard isOut else { return }
         let apps = hidden
+        ActionLog.write("デスクトップを表示：隠したアプリを戻す \(apps.count)個")
         hiding?.cancel()
         (hidden, isOut) = ([], false)
         // 奥の物から戻して、重なりの順を保つ
@@ -254,7 +248,7 @@ final class ShowDesktop {
     private func set(_ on: Bool) {
         guard on != isRevealed else { return }
         isRevealed = on
-        Self.note("本物に譲る \(on)")
+        ActionLog.write("デスクトップを表示：元のアイコンに譲る=\(on)")
         onReveal(on)
     }
 }

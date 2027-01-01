@@ -93,11 +93,13 @@ final class SidePanel {
         panel?.makeKey()
         watch()
         isOpen = true
+        ActionLog.write("パネルを開いた")
     }
 
     func close() {
         guard isOpen else { return }
         isOpen = false
+        ActionLog.write("パネルを閉じた")
         reviews.clearMessage()
         model.editing = nil
         monitors.forEach(NSEvent.removeMonitor)

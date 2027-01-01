@@ -47,6 +47,7 @@ public partial class App : Application
             life.Exit += (_, _) => Restore();
             RealIcons.StartGuard();
             _model = new();
+            ActionLog.Set(_model.KeepsLog);
             Apply(_model.Theme);
             _updater = new(_model, () => life.Shutdown());
             _reviews = new(_model);
@@ -132,6 +133,7 @@ public partial class App : Application
 
     private void Restore()
     {
+        if (!_isQuitting) ActionLog.Write("終了");
         _isQuitting = true;
         _tray.IsVisible = false;
         _desk.Hide();

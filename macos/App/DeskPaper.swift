@@ -21,6 +21,7 @@ final class DeskPaper {
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var laid: [Plan] = []
     @ObservationIgnored private var picker: NSWindow?
+    @ObservationIgnored private var shades: [any NSObjectProtocol] = []
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
     private struct Plan: Equatable { var frame: CGRect, scale: CGFloat, file: URL, date: Date?, isPicked: Bool, gravity: CALayerContentsGravity, fill: CGColor? }
@@ -46,7 +47,7 @@ final class DeskPaper {
     /// 壁紙が変わっていないかを見て、変わっていれば敷き直す
     func refresh() {
         let plans = NSScreen.screens.map(Self.plan), next: Source = plans.contains { $0 == nil } || plans.isEmpty ? .none : plans.contains { $0?.isPicked == true } ? .picked : .auto
-        if source != next { source = next }
+        if source != next { source = next; ActionLog.write("壁紙の下敷き：\(next)") }
         guard wants, next != .none else { return clear() }
         let ready = plans.compactMap { $0 }
         guard ready != laid || !isLaid else { return }
@@ -71,6 +72,8 @@ final class DeskPaper {
 
     private func lay(_ sheets: [(Plan, CGImage)]) {
         let old = windows
+        shades.forEach(NotificationCenter.default.removeObserver)
+        shades = []
         windows = sheets.map { plan, image in
             let window = NSWindow(contentRect: plan.frame, styleMask: .borderless, backing: .buffered, defer: false), view = NSView(frame: CGRect(origin: .zero, size: plan.frame.size))
             window.isReleasedWhenClosed = false
@@ -90,6 +93,10 @@ final class DeskPaper {
             window.contentView = view
             window.setFrame(plan.frame, display: true)
             window.orderFrontRegardless()
+            // 覆いが外れると見えるようになるので、「デスクトップを表示」が始まったことと終わったことが分かる
+            shades.append(NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak window] _ in
+                MainActor.assumeIsolated { if let window { ActionLog.write("デスクトップを表示：下敷きが\(window.occlusionState.contains(.visible) ? "出た" : "隠れた")") } }
+            })
             return window
         }
         old.forEach { $0.orderOut(nil) }

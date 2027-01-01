@@ -60,7 +60,8 @@ internal abstract class SubpageView : DockPanel
 internal sealed class SettingsPage : SubpageView
 {
     private readonly Updater _updater;
-    private readonly ToggleSwitch _login, _auto;
+    private readonly ToggleSwitch _login, _auto, _log;
+    private readonly Control _logFile;
     private readonly TextBlock _loginFailed = Look.Note("⚠ 設定できませんでした。あとでやり直してください", color: "WarningBrush");
     private readonly TextBlock _status = Look.Note(size: 14, color: "TextBrush");
     private readonly Button _action;
@@ -79,6 +80,10 @@ internal sealed class SettingsPage : SubpageView
             Fill();
         });
         (_auto, var auto) = Look.Switch("アップデートを自動で確認", on => { if (!_isFilling) updater.Automatic = on; });
+        (_log, var log) = Look.Switch("動作ログを記録", on => { if (_isFilling) return; model.KeepsLog = on; Fill(); });
+        _logFile = Row(Look.Text("動作ログのファイル"), Look.Push("表示", ActionLog.Reveal));
+        var about = Look.Text("不具合を調べるための記録です。操作の種類と時刻だけを、このコンピューターの中に保存します。", color: "SecondaryBrush");
+        about.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
         _action = Look.Push("", () => _ = updater.Available is null ? updater.Check() : updater.Install());
         _action.Margin = new(8, 0, 0, 0);
         _loginFailed.IsVisible = false;
@@ -91,7 +96,7 @@ internal sealed class SettingsPage : SubpageView
         Build("設定", close, new StackPanel
         {
             Margin = new(12, 4, 12, 16),
-            Children = { Title("起動"), Group(login, _loginFailed), Title("外観"), Group(Row(Look.Text("テーマ"), _theme)), Title("アップデート"), Group(Row(Look.Text("現在のバージョン"), version), auto, Row(_status, _action, _busy)) },
+            Children = { Title("起動"), Group(login, _loginFailed), Title("外観"), Group(Row(Look.Text("テーマ"), _theme)), Title("アップデート"), Group(Row(Look.Text("現在のバージョン"), version), auto, Row(_status, _action, _busy)), Title("サポート"), Group(log, _logFile, about) },
         });
         updater.Changed += Fill;
         Fill();
@@ -105,6 +110,8 @@ internal sealed class SettingsPage : SubpageView
         _isFilling = true;
         _login.IsChecked = LoginItem.IsOn;
         _auto.IsChecked = _updater.Automatic;
+        _log.IsChecked = _model.KeepsLog;
+        _logFile.IsVisible = File.Exists(ActionLog.FilePath);
         _theme.SelectedIndex = (int)_model.Theme;
         _isFilling = false;
         _busy.IsVisible = _updater.IsBusy;

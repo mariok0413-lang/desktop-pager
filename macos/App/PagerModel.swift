@@ -65,6 +65,7 @@ final class PagerModel {
         guard turn == readings else { return } // 後から始めた読み込みの方が新しい
         guard let read else {
             // 使っている途中で読めなくなった時も、分け方は消さずに待つ。許可されたら自分で気づく
+            if access != .denied { ActionLog.write("デスクトップを読めない") }
             access = .denied
             reloadSoon(after: .seconds(5))
             return
@@ -73,6 +74,7 @@ final class PagerModel {
         if read.allSatisfy({ $0.file.name.hasPrefix("/") }), board.pages.contains(where: { $0.items.contains { !$0.isDisk } }) { store.keepCopy() }
         entries = Dictionary(read.map { ($0.file.name, $0) }, uniquingKeysWith: { a, _ in a })
         change { [area] in $0.sync(read.map(\.file), capacity: Grid(size: area).capacity) }
+        if access != .ready { ActionLog.write("デスクトップを読めた \(read.count)個") }
         access = .ready
         watch()
         await loadPictures(read)
@@ -117,9 +119,10 @@ final class PagerModel {
         work(&next)
         for page in next.pages where page.items.contains(where: { $0.cell == nil }) { next.settle(grid: Grid(size: area, count: page.items.count, scale: iconScale)) }
         guard next != board else { return }
+        if next.current != board.current || next.isOn != board.isOn || next.pages.count != board.pages.count { ActionLog.write("ページ \(next.current + 1)/\(next.pages.count) ページ分け=\(next.isOn)") }
         board = next
         guard canSave else { return }
-        do { try store.save(next); saveFailed = false } catch { saveFailed = true }
+        do { try store.save(next); saveFailed = false } catch { saveFailed = true; ActionLog.write("分け方を保存できなかった") }
     }
 
     /// Finder で選んだアイコンの大きさ。2ページ目からのアイコンも同じにする

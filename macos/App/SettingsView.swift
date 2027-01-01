@@ -7,6 +7,8 @@ struct SettingsView: View {
     let close: () -> Void
     @State private var login = SMAppService.mainApp.status
     @State private var loginFailed = false
+    @State private var logs = ActionLog.isOn
+    @State private var hasLog = ActionLog.exists
 
     var body: some View {
         VStack(spacing: 0) {
@@ -36,6 +38,14 @@ struct SettingsView: View {
                 }
                 PaperSettings()
                 UpdateSettings(updater: updater)
+                Section("サポート") {
+                    Toggle("動作ログを記録", isOn: $logs)
+                        .onChange(of: logs) { ActionLog.isOn = logs; ActionLog.flush(); hasLog = ActionLog.exists }
+                    if hasLog {
+                        LabeledContent("動作ログのファイル") { Button("表示") { ActionLog.reveal() } }
+                    }
+                    Text("不具合を調べるための記録です。操作の種類と時刻だけを、このコンピューターの中に保存します。").font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             .scrollContentBackground(.hidden)
             .controlSize(.small)

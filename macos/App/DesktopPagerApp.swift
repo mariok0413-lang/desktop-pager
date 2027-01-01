@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
         _ = Self.isQuiet // 起動の知らせは、この間しか読めない
+        ActionLog.start()
         let model = Self.makeModel(), edge = SidePanel(model: model)
         self.model = model
         self.edge = edge
@@ -80,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { edge?.open(); return false }
-    func applicationWillTerminate(_ notification: Notification) { showing?.showAll(); real.restore() }
+    func applicationWillTerminate(_ notification: Notification) { showing?.showAll(); real.restore(); ActionLog.write("終了"); ActionLog.flush() }
 }
 
 /// メニューバーの「‹ ページ名 ›」。左右の矢印でページを替え、名前を押すとパネルと矢印を出し入れする。右クリックでメニューを出す。
@@ -167,10 +168,7 @@ final class MenuBarIcon: NSObject {
         // 出来事の種類や場所の伝わり方は macOS の版で違うので、実際に押されているボタンと、画面の上のマウスの位置から決める
         let event = NSApp.currentEvent, mouse = NSEvent.mouseLocation
         let frame = button.window.map { $0.convertToScreen(button.convert(button.bounds, to: nil)) } ?? .zero
-        #if DEBUG
-        NSLog("メニューバー 種類=%ld 押している=%ld 出来事=%@ マウス=%@ ボタン=%@", event.map { Int($0.type.rawValue) } ?? -1, NSEvent.pressedMouseButtons,
-              NSStringFromPoint(event?.locationInWindow ?? .zero), NSStringFromPoint(mouse), NSStringFromRect(frame))
-        #endif
+        ActionLog.write("メニューバーを押した 種類=\(event.map { Int($0.type.rawValue) } ?? -1) 横=\(Int(mouse.x - frame.minX))/\(Int(frame.width))")
         let isRight = [.rightMouseDown, .rightMouseUp].contains(event?.type) || NSEvent.pressedMouseButtons & 2 != 0
         if isRight || NSEvent.modifierFlags.contains(.control) { return showMenu() }
         let side = (frame.width - (button.image?.size.width ?? 0)) / 2 + Self.arrow

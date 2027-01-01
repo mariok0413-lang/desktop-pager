@@ -380,9 +380,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
         // ほかのアプリを使っていた時は、前に選んだ物が残っていても、1回目のクリックから壁紙のクリックにする
         let isFresh = !NSApp.isActive || Date.now.timeIntervalSince(activeSince) < 0.25
-        #if DEBUG
-        NSLog("%@", "余白を押した 選択=\(selected.count) 前に出ている=\(NSApp.isActive) 前に出てから=\(Date.now.timeIntervalSince(activeSince)) 出来事から=\(ProcessInfo.processInfo.systemUptime - event.timestamp) 回数=\(event.clickCount) キー=\(event.modifierFlags.rawValue)")
-        #endif
+        ActionLog.write("余白を押した 選択=\(selected.count) 前に出ている=\(NSApp.isActive) 直後=\(isFresh)")
         onPress()
         takeKeys()
         let adds = !event.modifierFlags.isDisjoint(with: [.command, .shift])
@@ -409,9 +407,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
 
     override func mouseUp(with event: NSEvent) {
         box.removeFromSuperview()
-        #if DEBUG
-        NSLog("%@", "余白を放した 押した所=\(press != nil) 動かした=\(press?.moved ?? false) 回数=\(event.clickCount)")
-        #endif
+        ActionLog.write("余白を放した 動かした=\(press?.moved ?? false) 回数=\(event.clickCount)")
         // 選んでいた物を外すためのクリックでは、アプリを隠さない
         if let press, !press.moved, event.clickCount == 1 { onClick() }
         press = nil

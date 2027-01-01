@@ -97,6 +97,7 @@ internal sealed partial class Desk
     {
         if (_window is null || _isClosed || _window.IsVisible) return;
         Fit();
+        ActionLog.Write("アイコンの画面を表示");
         _window.Show();
         _window.Position = _window.Screens.Primary?.Bounds.Position ?? default;
         _handle = _window.Handle();
@@ -158,13 +159,19 @@ internal sealed partial class Desk
         _model.Arrange(key, backward);
     }
 
-    public void Hide() { if (!_isClosed) _window?.Hide(); }
+    public void Hide()
+    {
+        if (_isClosed || _window is not { IsVisible: true }) return;
+        ActionLog.Write("アイコンの画面を非表示");
+        _window.Hide();
+    }
 
     /// <summary>ほかのアプリが前に出た時に、いちばん後ろへ戻す。</summary>
     public void Lower(nint front)
     {
         if (_window is not { IsVisible: true } || front == 0 || front == _handle || front == _focus.Handle() || Native.IsDesktop(front)) return;
         Native.SetWindowPos(_handle, Native.Bottom, 0, 0, 0, 0, Native.Stay);
+        ActionLog.Write("ほかのアプリが前に出たので、アイコンの画面を後ろへ");
     }
 
     /// <summary>エクスプローラーが動き直して、持ち主と一緒に窓が消えた時に作り直す。</summary>
