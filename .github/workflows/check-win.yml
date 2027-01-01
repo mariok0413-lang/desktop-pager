@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p shots
           O="-c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none --nologo"
-          (dotnet publish windows/DesktopPager.csproj $O -o publish-app && dotnet publish windows/setup/DesktopPagerSetup.csproj $O -o publish-setup) > shots/build.txt 2>&1 || { grep error shots/build.txt | sort -u | cut -c1-260 | tee ../shots/log.txt; exit 1; }
+          (dotnet publish windows/DesktopPager.csproj $O -o publish-app && dotnet publish windows/setup/DesktopPagerSetup.csproj $O -o publish-setup) > shots/build.txt 2>&1 || { grep error shots/build.txt | sort -u | cut -c1-260 | tee shots/log.txt; exit 1; }
       - name: 入れる、更新、削除
         shell: pwsh
         timeout-minutes: 6
