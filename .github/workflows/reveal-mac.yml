@@ -1,0 +1,29 @@
+name: デスクトップを表示の測定（Mac）
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reveal:
+    runs-on: xcode-27
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p shots; for i in $(seq 1 30); do echo x > "$HOME/Desktop/sample $i.txt"; done
+          python3 - <<'P'
+          import struct,zlib
+          w,h=1920,1080
+          row=b''.join(bytes([int(60+150*x/w)]*3) for x in range(w)); raw=b''.join(b'\0'+row for _ in range(h))
+          c=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+          open('/tmp/p.png','wb').write(b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b''))
+          P
+          osascript -e 'tell application "System Events" to set picture of every desktop to "/tmp/p.png"'
+          defaults write com.apple.WindowManager StandardHideDesktopIcons -bool true; sleep 3
+          mkdir -p Paper.app/Contents/MacOS; swiftc -swift-version 5 -o Paper.app/Contents/MacOS/Paper .github/check/paper.swift
+          plutil -create xml1 Paper.app/Contents/Info.plist; plutil -insert CFBundleIdentifier -string test.paper.$RANDOM Paper.app/Contents/Info.plist; plutil -insert CFBundleExecutable -string Paper Paper.app/Contents/Info.plist; plutil -insert LSUIElement -bool true Paper.app/Contents/Info.plist; codesign -fs - Paper.app
+          open Paper.app; sleep 6; cat /tmp/paper; screencapture -x shots/paper.png
+          swiftc -swift-version 5 -o reveal .github/check/reveal.swift; ./reveal shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: reveal, path: shots, retention-days: 3 }
