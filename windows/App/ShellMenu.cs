@@ -30,10 +30,13 @@ internal static class ShellMenu
         IContextMenu shell;
         try { shell = (IContextMenu)Marshal.GetObjectForIUnknown(p); } finally { Marshal.Release(p); }
         var full = shell as IContextMenu3;
+        var label = "";
 
         // 「プログラムから開く」などは、開いた時に中身を作るので、窓に届いた知らせをメニューへ渡す
         nint Pass(nint h, uint message, nint w, nint l, ref bool handled)
         {
+            // 選んでいる項目の名前を覚えておく。「新規作成」の中のファイルの種類は、名前でしか見分けられない
+            if (message == 0x11F && l != 0 && ((int)(w >> 16) & 0x10) == 0) label = Native.MenuText(l, (int)(w & 0xFFFF));
             if (full is null || message is not (0x117 or 0x2B or 0x2C or 0x120)) return 0;
             handled = full.HandleMenuMsg2(message, w, l, out var result) == 0;
             return handled ? result : 0;
@@ -47,9 +50,9 @@ internal static class ShellMenu
             var run = Native.Menu(owner.Handle(), [.. top, .. extra], menu => shell.QueryContextMenu(menu, (uint)top.Count, First, Last, flags | more) >= 0, id => command = id);
             if (run is not null) { run(); return true; }
             if (command == 0) return true;
-            var verb = Verb(shell, command - First);
+            var verb = Verb(shell, command - First) is { Length: > 0 } known ? known : NewFile.Extension(label);
             var handled = handles(verb);
-            Note($"メニュー 番号={command - First} 動詞={verb} 自分で行う={handled}");
+            Note($"メニュー 番号={command - First} 動詞={verb} 名前={label} 自分で行う={handled}");
             if (handled) return true;
             Native.GetCursorPos(out var at);
             var info = new CommandInfo

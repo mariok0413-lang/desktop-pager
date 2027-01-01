@@ -362,7 +362,7 @@ internal sealed partial class Desk
         {
             if (verb is "properties") return false;
             _model.PlaceNext(cell, renames: true);
-            return Make(verb);
+            return NewFile.Make(verb);
         })) Pop([.. top, .. bottom.Skip(1)]); }
         finally { _isMenuOpen = false; }
     }

@@ -115,6 +115,9 @@ internal static class Native
 
     private const int Own = 0x7000;
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetMenuString(nint menu, uint id, [Out] char[] text, int size, uint flags);
+    public static string MenuText(nint menu, int id) { var text = new char[260]; return new(text, 0, Math.Max(0, GetMenuString(menu, (uint)id, text, text.Length, 0))); }
+
     /// <summary>右クリックのメニュー。選ばれたものを返す。fill で Windows の項目を上に足した時、それが選ばれたら番号を chosen に渡す。</summary>
     public static Action? Menu(nint owner, IReadOnlyList<MenuItem> items, Func<nint, bool>? fill = null, Action<int>? chosen = null)
     {

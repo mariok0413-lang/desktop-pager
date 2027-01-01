@@ -80,57 +80,9 @@ internal sealed partial class Desk
 
     private void NewFolder()
     {
-        var path = Free("新しいフォルダー", "");
+        var path = NewFile.Free("新しいフォルダー", "");
         try { Directory.CreateDirectory(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
         RenameWindow.Open(new(new(Path.GetFileName(path)), path, Path.GetFileName(path), default));
-    }
-
-    /// <summary>「新規作成」の中で、エクスプローラーの画面がないと動かないものを、代わりに行う。</summary>
-    private static bool Make(string verb)
-    {
-        try
-        {
-            if (verb == "newfolder") { Directory.CreateDirectory(Free("新しいフォルダー", "")); return true; }
-            if (verb == "newlink")
-            {
-                // ショートカットは、作る場所を聞く Windows の画面に任せる
-                var link = Free("新しいショートカット", ".lnk");
-                File.WriteAllBytes(link, []);
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("rundll32.exe", $"appwiz.cpl,NewLinkHere {link}"))?.Dispose();
-                return true;
-            }
-            if (!verb.StartsWith('.') || ShellNew(verb) is not { } from) return false;
-            using var key = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(verb)?.GetValue(null) as string ?? verb);
-            var path = Free("新規 " + (key?.GetValue(null) as string ?? verb[1..]), verb);
-            if (from.File is { } template) File.Copy(template, path); else File.WriteAllBytes(path, from.Data ?? []);
-            return true;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Security.SecurityException) { return true; }
-    }
-
-    private static string Free(string name, string extension)
-    {
-        var path = Path.Combine(DesktopFolder.Mine, name + extension);
-        for (var n = 2; Path.Exists(path); n++) path = Path.Combine(DesktopFolder.Mine, $"{name} ({n}){extension}");
-        return path;
-    }
-
-    /// <summary>その種類の、空のファイルの作り方。Windows に登録されているものを使う。</summary>
-    private static (byte[]? Data, string? File)? ShellNew(string extension)
-    {
-        using var root = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(extension);
-        if (root is null) return null;
-        foreach (var at in new[] { "ShellNew", (root.GetValue(null) as string) + @"\ShellNew" })
-        {
-            using var key = root.OpenSubKey(at);
-            if (key is null) continue;
-            if (key.GetValue("Data") is byte[] data) return (data, null);
-            if (key.GetValue("FileName") is string name)
-                foreach (var folder in new[] { "", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "ShellNew"), Environment.GetFolderPath(Environment.SpecialFolder.Templates) })
-                    if (File.Exists(Path.Combine(folder, name))) return (null, Path.Combine(folder, name));
-            if (key.GetValue("NullFile") is not null) return ([], null);
-        }
-        return null;
     }
 
     private void Pick(string? name) { if (name is null) return; Select([name]); _anchor = name; }
