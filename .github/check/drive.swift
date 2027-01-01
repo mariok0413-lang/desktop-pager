@@ -134,22 +134,24 @@ if CommandLine.arguments.last == "4" {
     }
     func go(_ n: Int) { var c = 0; while board()["current"] as? Int != n, c < 6 { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1.2); c += 1 } }
     sh("osascript -e 'tell application id \"com.apple.finder\" to close every window'")
-    // 真っ黒な壁紙では枠が見えないので、明るい灰色にする
-    let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSColor(white: 0.78, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 1920, height: 1080).fill(); NSGraphicsContext.current = nil
-    let paper = URL(filePath: root + "/gray.png"); try! gray.representation(using: .png, properties: [:])!.write(to: paper)
-    do { try NSWorkspace.shared.setDesktopImageURL(paper, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3)
-    for look in ["light", "dark"] {
-        sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")'"); pause(3)
-        var all: [[String: [Double]]] = []
+    // 真っ黒な壁紙では枠が見えないので、灰色にする。明るい物と暗い物で試す
+    func paper(_ white: Double) {
+        let gray = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1920, pixelsHigh: 1080, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: gray); NSColor(white: white, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 1920, height: 1080).fill(); NSGraphicsContext.current = nil
+        let file = URL(filePath: root + "/gray\(white).png"); try! gray.representation(using: .png, properties: [:])!.write(to: file)
+        do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
+    }
+    for (look, white) in [("light", 0.78), ("dark", 0.78), ("light", 0.3), ("dark", 0.3)] {
+        sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(look == "dark")'"); paper(white); pause(2.5)
+        var all: [[String: [Double]]] = []; let name = "\(look)・壁紙\(white)"
         for n in [0, 1] {
-            go(n); mouse(.mouseMoved, wall); pause(1.5); let a = picture("\(look)-\(n)-before")
-            click(wall); pause(2); let b = picture("\(look)-\(n)-out"); let p = profile(a, b); all.append(p)
-            for (k, v) in p.sorted(by: { $0.key < $1.key }) { print(look, n == 0 ? "本物" : "自前", k, v) }
-            if n == 1 { check("\(look)：窓が1つもなくても枠が出る", hasFrame()) }
-            click(wall); pause(1.5); let c = profile(a, picture("\(look)-\(n)-again")); check("\(look)：もう一度で枠が消える \(n)", c["左"]![4] > 0.97 && (n == 0 || !hasFrame()), "\(c["左"]![4])")
+            go(n); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
+            click(wall); pause(1.2); let b = picture("\(name)-\(n)-out"); let p = profile(a, b); all.append(p)
+            print("測定", name, n == 0 ? "本物" : "自前", "左", p["左"]![4], "角", p["左下の角"]![18...22], "枠の持ち主", shown().filter { $0.layer == 18 }.map(\.name))
+            check("\(name)：枠の持ち主 \(n)", hasFrame() == (n == 1) && shown().contains { $0.layer == 18 && $0.name == (n == 0 ? "WindowManager" : "DesktopPager") })
+            click(wall); pause(1); let c = profile(a, picture("\(name)-\(n)-again")); check("\(name)：もう一度で枠が消える \(n)", c["左"]![4] > 0.97 && !hasFrame(), "\(c["左"]![4])")
         }
-        for k in all[0].keys.sorted() { let gap = zip(all[0][k]!, all[1][k]!).map { abs($0 - $1) }; check("\(look)：枠が本物と同じ（\(k)）", gap.filter { $0 > 0.04 }.count <= 1, "違い \(gap.max()!) 深さ \(gap.firstIndex(of: gap.max()!)!)") }
+        for k in all[0].keys.sorted() { let gap = zip(all[0][k]!, all[1][k]!).map { abs($0 - $1) }; check("\(name)：枠が本物と同じ（\(k)）", gap.filter { $0 > 0.01 }.count <= (k.contains("角") ? 2 : 0), "違い \(gap.max()!) 深さ \(gap.firstIndex(of: gap.max()!)!)") }
     }
     go(1)
     // アプリの窓がある時
