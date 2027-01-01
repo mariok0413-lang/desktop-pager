@@ -19,7 +19,7 @@ public static class M {
   public static uint Pid(int x,int y){uint p;GetWindowThreadProcessId(WindowFromPoint(new P{X=x,Y=y}),out p);return p;}
   public static void Move(int x,int y){SetCursorPos(x,y);mouse_event(1,1,0,0,UIntPtr.Zero);mouse_event(1,-1,0,0,UIntPtr.Zero);Thread.Sleep(20);}
   public static void Down(){mouse_event(2,0,0,0,UIntPtr.Zero);Thread.Sleep(40);} public static void Up(){mouse_event(4,0,0,0,UIntPtr.Zero);Thread.Sleep(40);}
-  public static void Click(int x,int y){Move(x,y);Thread.Sleep(80);Down();Up();} public static void Wheel(int d){mouse_event(0x800,0,0,unchecked((uint)d),UIntPtr.Zero);} public static void Right(int x,int y){Move(x,y);Thread.Sleep(80);mouse_event(8,0,0,0,UIntPtr.Zero);Thread.Sleep(40);mouse_event(16,0,0,0,UIntPtr.Zero);}
+  public static void Click(int x,int y){Move(x,y);Thread.Sleep(80);Down();Up();} public static void Wheel(int d){mouse_event(0x800,0,0,d,UIntPtr.Zero);} public static void Right(int x,int y){Move(x,y);Thread.Sleep(80);mouse_event(8,0,0,0,UIntPtr.Zero);Thread.Sleep(40);mouse_event(16,0,0,0,UIntPtr.Zero);}
   public static void Glide(int a,int b,int c,int d,int n){for(int i=1;i<=n;i++)Move(a+(c-a)*i/n,b+(d-b)*i/n);}
   public static void Key(byte k){keybd_event(k,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,2,UIntPtr.Zero);}
   public static void Combo(byte[] mods, byte k){foreach(var m in mods)keybd_event(m,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,(k>=0x21&&k<=0x2E)?1u:0u,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,((k>=0x21&&k<=0x2E)?1u:0u)|2,UIntPtr.Zero);foreach(var m in mods)keybd_event(m,0,2,UIntPtr.Zero);Thread.Sleep(350);}
