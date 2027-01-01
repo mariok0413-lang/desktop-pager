@@ -124,7 +124,7 @@ if CommandLine.arguments.last == "3" {
     // アイコンの右クリックメニューを閉じた直後のドラッグ。電卓が前にある時と、そうでない時を交互に
     while board()["current"] as? Int != 1 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
     sh("osascript -e 'tell application id \"com.apple.calculator\" to quit'"); pause(2)
-    let from = CGPoint(x: screen.width - 78, y: 200)
+    let from = CGPoint(x: screen.width - 104, y: 82)
     for n in 1...8 {
         right(from); let opened = find("名前を変更") != nil; key(53); pause([0, 0.3, 0.6, 1][n % 4])
         mouse(.mouseMoved, from); mouse(.leftMouseDown, from)
