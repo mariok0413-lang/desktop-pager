@@ -22,7 +22,7 @@ func drag(_ a: CGPoint, _ b: CGPoint, hold: Double = 0.3) {
     for i in 1...20 { let t = Double(i) / 20; mouse(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) }
     pause(hold); mouse(.leftMouseDragged, CGPoint(x: b.x + 1, y: b.y)); mouse(.leftMouseUp, b); pause(1)
 }
-func key(_ code: CGKeyCode) { for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: d); e?.flags = []; e?.post(tap: .cghidEventTap); pause(0.05) }; pause(0.6) }
+func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) { for d in [true, false] { let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: d); e?.flags = flags; e?.post(tap: .cghidEventTap); pause(0.05) }; pause(0.6) }
 var shots = 0
 func self_key(_ c: CGKeyCode) { key(c); pause(0.1) }
 func shot(_ n: String) { shots += 1; sh("screencapture -x \(out)/\(String(format: "%02d", shots))-\(n).png") }
@@ -354,6 +354,7 @@ if part == "1" {
     // 選んだままなので、もう一度つかんで上の一覧へ
     let n = CGFloat(pages().count), chip = CGPoint(x: screen.width / 2 + (2 - (n - 1) / 2) * 188, y: top - 6 + 25)
     press(at(10, 3, open: false), [CGPoint(x: chip.x, y: 400), chip], "lasso-strip"); check("まとめて別のページへ", four.allSatisfy { item($0)?.0 == 2 }, "\(four.map(place)) \(state())")
+    key(51, .maskCommand); pause(1.5); check("移した後の削除キーで、見えないファイルを消さない", four.allSatisfy { FileManager.default.fileExists(atPath: root + "/Desktop/" + $0) })
     // ⌘を押しながら1つずつ
     for (c, r) in [(2, 0), (3, 1)] { let q = at(c, r, open: false); for t: CGEventType in [.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: q, mouseButton: .left); e?.flags = .maskCommand; e?.setIntegerValueField(.mouseEventClickState, value: 1); e?.post(tap: .cghidEventTap); pause(0.1) } }
     right(at(3, 1, open: false)); check("⌘クリックで足せる", find("選択項目（2項目）から新規フォルダ") != nil); key(53)

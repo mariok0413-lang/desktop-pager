@@ -194,6 +194,8 @@ internal sealed partial class Desk
         foreach (var id in _pages.Keys.Where(k => board.Pages.All(p => p.Id != k)).ToList()) { _root.Children.Remove(_pages[id]); _pages.Remove(id); }
         if (!_pages.TryGetValue(page.Id, out var view)) _pages[page.Id] = view = new PageView(this);
         if (!_model.IsShowing || _shown != page.Id) _selected = [];
+        // 別のページへ移した物が選ばれたまま残ると、見えないファイルまで削除してしまう
+        else _selected.IntersectWith(page.Items.Select(i => i.Name));
         // 最初のページは本物のデスクトップなので、ここには何も並べない
         view.Fill(_model.IsShowing ? page : new(), _shown == page.Id);
         view.Select(_selected);

@@ -125,6 +125,8 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     var onClick: () -> Void = {}
     private var press: (at: CGPoint, kept: Set<String>, moved: Bool)?
     private let box = NSView()
+    /// 自分が前に出た時刻
+    private var activeSince = Date.distantPast
     /// 矢印キーで動く時の、今の場所
     var anchor: String?
     /// 名前を打って選ぶ時の、続けて打った文字
@@ -142,6 +144,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         bar = FirstClickHost(rootView: SwitchBar(model: model, open: openPanel, drag: { [weak self] in self?.dragBar(ended: $0) }, reset: { [weak self] in self?.resetBar() }))
         addSubview(bar)
         registerForDraggedTypes([.fileURL])
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.activeSince = .now } }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -220,7 +223,9 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         let isReal = board.current == 0
         view.fill(isReal ? Page(name: "", color: 0) : page, model: model, origin: origin, animated: slides && shownID == page.id)
         layer?.backgroundColor = isReal ? nil : catching
-        if isReal || shownID != page.id { selected = [] }
+        // 別のページへ移した物が選ばれたまま残ると、見えないファイルまで削除してしまう
+        let here = isReal || shownID != page.id ? [] : selected.intersection(page.items.map(\.name))
+        if selected != here { selected = here }
         view.select(selected)
         guard shownID != page.id else { needsLayout = true; return }
         let old = shownID.flatMap { pageViews[$0] }
@@ -371,9 +376,11 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     /// 何もない所を押した。動かしたら囲んで選び、動かさなければ壁紙のクリックにする
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        // ほかのアプリを使っていた時は、前に選んだ物が残っていても、1回目のクリックから壁紙のクリックにする
+        let isFresh = !NSApp.isActive || Date.now.timeIntervalSince(activeSince) < 0.25
         takeKeys()
         let adds = !event.modifierFlags.isDisjoint(with: [.command, .shift])
-        press = (convert(event.locationInWindow, from: nil), adds ? selected : [], !selected.isEmpty && !adds || adds)
+        press = (convert(event.locationInWindow, from: nil), adds ? selected : [], !selected.isEmpty && !isFresh || adds)
         if !adds { selected = [] }
     }
 
