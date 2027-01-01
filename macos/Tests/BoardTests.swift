@@ -24,12 +24,28 @@ struct BoardTests {
         #expect(b.pages.map(names) == [["a", "c"], ["b"]])
     }
 
-    @Test func overflowGoesToMorePages() {
+    /// 最初のページは本物のデスクトップなので、いくつでも入る
+    @Test func overflowGoesBackToTheFirstPage() {
         var b = Board()
         b.sync((0..<25).map { file("f\($0)") }, capacity: 10)
-        #expect(b.pages.map(\.items.count) == [10, 10, 5])
-        #expect(b.current == 0)
-        #expect(b.pages[2].name == "ページ 3")
+        #expect(b.pages.map(\.items.count) == [25])
+        b.addPage()
+        b.sync((0..<40).map { file("f\($0)") }, capacity: 10)
+        #expect(b.pages.map(\.items.count) == [30, 10])
+    }
+
+    @Test func puttingSeveralKeepsTheirShape() {
+        var b = board(["a", "b", "c", "d"])
+        b.settle(grid: grid)
+        b.put(["b", "c"], lead: "b", at: Cell(column: 3, row: 2), grid: grid)
+        let places = grid.places(of: b.page.items)
+        #expect(places["b"] == Cell(column: 3, row: 2) && places["c"] == Cell(column: 3, row: 3))
+        #expect(places["a"] == Cell(column: 0, row: 0) && places["d"] == Cell(column: 0, row: 3))
+        // 先に別の物がある所や、画面の外になる所は、近くの空きへ
+        b.put(["b", "c"], lead: "b", at: Cell(column: 0, row: 4), grid: grid)
+        let next = grid.places(of: b.page.items)
+        #expect(next["b"] == Cell(column: 0, row: 4) && next["a"] == Cell(column: 0, row: 0) && next["d"] == Cell(column: 0, row: 3))
+        #expect(Set(next.values).count == 4 && next.values.allSatisfy { $0.row < 5 && $0.column < 10 })
     }
 
     @Test func removedFilesDisappearAndRenamedOnesStay() {
@@ -66,7 +82,7 @@ struct BoardTests {
         b.go(to: -1); #expect(b.current == 2)
     }
 
-    @Test(arguments: [(0, 0, [["b", "a"], ["c"]], 0), (1, 1, [["a", "b"], ["c"]], 0), (2, 0, [["a"], ["b", "c"]], 0)])
+    @Test(arguments: [(0, 0, [["a"], ["b"], ["c"]], 0), (1, 1, [["a", "b"], ["c"]], 0), (2, 0, [["a", "c"], ["b"]], 0), (2, 2, [["a", "c"], ["b"]], 1)])
     func removingAPageKeepsItsIcons(remove: Int, open: Int, expected: [[String]], current: Int) {
         var b = board(["a"], ["b"], ["c"])
         b.go(to: open)
@@ -85,8 +101,10 @@ struct BoardTests {
         var b = board(["a"], ["b"], ["c"])
         b.go(to: 1)
         b.movePage(b.pages[2].id, to: 0)
-        #expect(b.pages.map(names) == [["c"], ["a"], ["b"]])
+        #expect(b.pages.map(names) == [["a"], ["c"], ["b"]])
         #expect(names(b.page) == ["b"])
+        b.movePage(b.pages[0].id, to: 2)
+        #expect(b.pages.map(names) == [["a"], ["c"], ["b"]])
     }
 
     @Test func editing() {

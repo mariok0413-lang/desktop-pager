@@ -16,6 +16,8 @@ internal static class RealIcons
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int SetFlags(nint me, uint mask, uint flags);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetFlags(nint me, out uint flags);
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int GetItems(nint me, uint which, in Guid iid, out nint result);
+
     private static T Method<T>(nint o, int slot) => Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), slot * nint.Size));
 
     /// <summary>隠している間だけ置く目印。アプリと見張り役が両方止まっても、次に戻せるようにする。
@@ -51,7 +53,35 @@ internal static class RealIcons
     }
 
     /// <summary>今と違う時だけ切り替えて、切り替える前に隠れていたかを返す。null なら調べるだけ。エクスプローラーが動いていない時は null を返す。</summary>
-    private static bool? Use(bool? hide)
+    private static bool? Use(bool? hide) => OnView<bool?>(folder =>
+    {
+        if (Method<GetFlags>(folder, 25)(folder, out var now) != 0) return null;
+        var before = (now & NoIcons) != 0;
+        if (hide is not { } wanted || wanted == before) return before;
+        return Method<SetFlags>(folder, 24)(folder, NoIcons, wanted ? NoIcons : 0) == 0 ? before : null;
+    });
+
+    /// <summary>本物のデスクトップで選ばれているもののパス。</summary>
+    public static List<string>? Selected() => OnView<List<string>>(folder =>
+    {
+        // IFolderView.Items(SVGIO_SELECTION)。何も選んでいなければエラーになる
+        if (Method<GetItems>(folder, 8)(folder, 1, typeof(IShellItemArray).GUID, out var p) != 0 || p == 0) return [];
+        try
+        {
+            var items = (IShellItemArray)Marshal.GetObjectForIUnknown(p);
+            var paths = new List<string>();
+            if (items.GetCount(out var count) != 0) return paths;
+            for (uint n = 0; n < count; n++)
+            {
+                if (items.GetItemAt(n, out var item) != 0 || item!.GetDisplayName(0x80028000, out var text) != 0) continue;
+                try { if (Marshal.PtrToStringUni(text) is { } path) paths.Add(path); } finally { Marshal.FreeCoTaskMem(text); }
+            }
+            return paths;
+        }
+        finally { Marshal.Release(p); }
+    });
+
+    private static T? OnView<T>(Func<nint, T?> work)
     {
         nint browser = 0, view = 0, folder = 0;
         object? windows = null, desktop = null;
@@ -60,16 +90,13 @@ internal static class RealIcons
             windows = Activator.CreateInstance(Type.GetTypeFromCLSID(new("9BA05972-F6A8-11CF-A442-00A0C90A8F39"))!)!;
             object place = 0, root = null!;
             desktop = ((dynamic)windows).FindWindowSW(ref place, ref root, 8, out int _, 1);
-            if (desktop is not IServices services) return null;
-            if (services.QueryService(TopBrowser, ShellBrowser, out browser) != 0) return null;
-            if (Method<GetView>(browser, 15)(browser, out view) != 0) return null; // IShellBrowser.QueryActiveShellView
-            if (Marshal.QueryInterface(view, in FolderView2, out folder) != 0) return null; // IFolderView2
-            if (Method<GetFlags>(folder, 25)(folder, out var now) != 0) return null;
-            var before = (now & NoIcons) != 0;
-            if (hide is not { } wanted || wanted == before) return before;
-            return Method<SetFlags>(folder, 24)(folder, NoIcons, wanted ? NoIcons : 0) == 0 ? before : null;
+            if (desktop is not IServices services) return default;
+            if (services.QueryService(TopBrowser, ShellBrowser, out browser) != 0) return default;
+            if (Method<GetView>(browser, 15)(browser, out view) != 0) return default; // IShellBrowser.QueryActiveShellView
+            if (Marshal.QueryInterface(view, in FolderView2, out folder) != 0) return default; // IFolderView2
+            return work(folder);
         }
-        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
+        catch (Exception e) when (e is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return default; }
         finally
         {
             foreach (var p in new[] { folder, view, browser }) if (p != 0) Marshal.Release(p);

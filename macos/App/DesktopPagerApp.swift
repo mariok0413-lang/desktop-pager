@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var icon: MenuBarIcon?
     private let real = RealIcons()
     private var showing: ShowDesktop?
+    private var finderDrag: FinderDrag?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
@@ -33,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         followIcons()
         showing = ShowDesktop(isShowing: { [weak self] in self?.model?.isShowing == true }, isActive: { [weak self] in self?.model?.isShowing == true && self?.real.clickShowsDesktop == true })
         showing?.onMenu = { [weak self] in self?.desktop?.openMenu(at: $0) }
+        desktop?.desk.onClick = { [weak self] in self?.showing?.click() }
+        finderDrag = FinderDrag(model: model)
         showing?.onReveal = { [weak self] in self?.desktop?.yields = $0 }
         #if DEBUG
         // 確認用。クリックの代わりに、外から同じ動きを起こす
@@ -51,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shows = withObservationTracking { model?.isShowing ?? false } onChange: { [weak self] in
             Task { @MainActor in self?.followIcons() }
         }
-        if shows { real.hide() } else { real.restore() }
+        if shows { real.hide() } else { showing?.handBack(isPaging: model?.isPaging == true); real.restore() }
     }
 
     /// ログイン項目から始まった時や、--quiet を付けて開いた時
@@ -103,7 +106,7 @@ final class MenuBarIcon: NSObject {
     private func update() {
         let (name, image) = withObservationTracking {
             let board = model.board
-            return model.isShowing ? (board.page.name, Self.selector(board.page.name, among: board.pages.map(\.name))) : (nil, Self.mark)
+            return model.isPaging ? (board.page.name, Self.selector(board.page.name, among: board.pages.map(\.name))) : (nil, Self.mark)
         } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
         }
@@ -167,7 +170,7 @@ final class MenuBarIcon: NSObject {
         let isRight = [.rightMouseDown, .rightMouseUp].contains(event?.type) || NSEvent.pressedMouseButtons & 2 != 0
         if isRight || NSEvent.modifierFlags.contains(.control) { return showMenu() }
         let side = (frame.width - (button.image?.size.width ?? 0)) / 2 + Self.arrow
-        if model.isShowing, frame.minX...frame.maxX ~= mouse.x {
+        if model.isPaging, frame.minX...frame.maxX ~= mouse.x {
             if mouse.x < frame.minX + side { return model.step(-1) }
             if mouse.x > frame.maxX - side { return model.step(1) }
         }

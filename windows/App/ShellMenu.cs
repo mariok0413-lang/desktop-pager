@@ -12,9 +12,10 @@ internal static class ShellMenu
     private const int First = 1, Last = 0x6FFF;
 
     /// <summary>Windows のメニューを出せなかった時は false。</summary>
-    public static bool Show(Window owner, DesktopFolder.Entry entry, IReadOnlyList<Native.MenuItem> extra)
+    public static bool Show(Window owner, IReadOnlyList<DesktopFolder.Entry> entries, IReadOnlyList<Native.MenuItem> extra)
     {
-        if (Native.Item(entry.Path) is not { } item || item.BindToHandler(0, new("3981E225-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID, out var p) != 0) return false;
+        var entry = entries[0];
+        if (Native.Bind(entries.Select(e => e.Path).ToList(), new("3981E225-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID) is not { } p) return false;
         IContextMenu shell;
         try { shell = (IContextMenu)Marshal.GetObjectForIUnknown(p); } finally { Marshal.Release(p); }
         var full = shell as IContextMenu3;
@@ -32,7 +33,7 @@ internal static class ShellMenu
         Win32Properties.AddWndProcHookCallback(owner, pass);
         try
         {
-            var run = Native.Menu(owner.Handle(), extra, menu => shell.QueryContextMenu(menu, 0, First, Last, 0x10 | more) >= 0, id => command = id);
+            var run = Native.Menu(owner.Handle(), extra, menu => shell.QueryContextMenu(menu, 0, First, Last, (entries.Count == 1 ? 0x10u : 0) | more) >= 0, id => command = id);
             if (run is not null) { run(); return true; }
             if (command == 0) return true;
             // 「名前の変更」は、エクスプローラーの画面がないと動かないので、自分の窓で行う
@@ -47,6 +48,25 @@ internal static class ShellMenu
             return true;
         }
         finally { Win32Properties.RemoveWndProcHookCallback(owner, pass); }
+    }
+
+    /// <summary>メニューを出さずに、「copy」「delete」などを行う。</summary>
+    public static void Do(Window owner, IReadOnlyList<DesktopFolder.Entry> entries, string verb, bool shift)
+    {
+        if (Native.Bind(entries.Select(e => e.Path).ToList(), new("3981E225-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID) is not { } p) return;
+        nint menu = Native.EmptyMenu(), plain = Marshal.StringToCoTaskMemAnsi(verb), wide = Marshal.StringToCoTaskMemUni(verb);
+        try
+        {
+            var shell = (IContextMenu)Marshal.GetObjectForIUnknown(p);
+            if (shell.QueryContextMenu(menu, 0, First, Last, shift ? 0x100u : 0u) < 0) return;
+            var info = new CommandInfo
+            {
+                Size = Marshal.SizeOf<CommandInfo>(), Mask = 0x4000 | (shift ? 0x10000000u : 0u), Owner = owner.Handle(), Verb = plain, VerbW = wide, Show = 1,
+                DirectoryW = entries[0].Path.StartsWith("::") ? null : Path.GetDirectoryName(entries[0].Path),
+            };
+            shell.InvokeCommand(ref info);
+        }
+        finally { Marshal.Release(p); Native.CloseMenu(menu); Marshal.FreeCoTaskMem(plain); Marshal.FreeCoTaskMem(wide); }
     }
 
     private static string Verb(IContextMenu shell, int id)

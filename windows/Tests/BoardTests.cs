@@ -26,13 +26,30 @@ public class BoardTests
         Assert.Equal([["a", "c"], ["b"]], Names(b));
     }
 
-    [Fact] public void OverflowGoesToMorePages()
+    /// <summary>最初のページは本物のデスクトップなので、いくつでも入る。</summary>
+    [Fact] public void OverflowGoesBackToTheFirstPage()
     {
         var b = new Board();
         b.Sync(Files(Enumerable.Range(0, 25).Select(n => $"f{n}").ToArray()), 10);
-        Assert.Equal([10, 10, 5], b.Pages.Select(p => p.Items.Count));
-        Assert.Equal(0, b.Current);
-        Assert.Equal("ページ 3", b.Pages[2].Name);
+        Assert.Equal([25], b.Pages.Select(p => p.Items.Count));
+        b.AddPage();
+        b.Sync(Files(Enumerable.Range(0, 40).Select(n => $"f{n}").ToArray()), 10);
+        Assert.Equal([30, 10], b.Pages.Select(p => p.Items.Count));
+    }
+
+    [Fact] public void PuttingSeveralKeepsTheirShape()
+    {
+        var b = Make(["a", "b", "c", "d"]);
+        b.Settle(_ => G);
+        b.Put(["b", "c"], new(3, 2), G);
+        var p = G.Places(b.Page.Items);
+        Assert.Equal((new Cell(0, 0), new Cell(3, 2), new Cell(3, 3), new Cell(0, 3)), (p["a"], p["b"], p["c"], p["d"]));
+        // 先に別のものがある所や、画面の外になる所は、近くの空きへ
+        b.Put(["b", "c"], new(0, 4), G);
+        p = G.Places(b.Page.Items);
+        Assert.Equal((new Cell(0, 0), new Cell(0, 4), new Cell(0, 3)), (p["a"], p["b"], p["d"]));
+        Assert.Equal(4, p.Values.Distinct().Count());
+        Assert.All(p.Values, c => Assert.True(c.Row < 5 && c.Column < 10));
     }
 
     [Fact] public void RemovedFilesDisappearAndRenamedOnesStay()
@@ -70,9 +87,10 @@ public class BoardTests
         b.RemovePage(b.Page.Id);
         Assert.Equal([["a", "b"], ["c"]], Names(b));
         Assert.Equal(0, b.Current);
-        b.RemovePage(b.Pages[0].Id);
-        b.RemovePage(b.Pages[0].Id);
-        Assert.Equal([["c", "a", "b"]], Names(b));
+        b.RemovePage(b.Pages[0].Id); // 最初のページは消えない
+        Assert.Equal([["a", "b"], ["c"]], Names(b));
+        b.RemovePage(b.Pages[1].Id);
+        Assert.Equal([["a", "b", "c"]], Names(b));
     }
 
     [Fact] public void ReorderingKeepsTheOpenPage()
@@ -80,8 +98,10 @@ public class BoardTests
         var b = Make(["a"], ["b"], ["c"]);
         b.Go(1);
         b.MovePage(b.Pages[2].Id, 0);
-        Assert.Equal([["c"], ["a"], ["b"]], Names(b));
+        Assert.Equal([["a"], ["c"], ["b"]], Names(b));
         Assert.Equal(2, b.Current);
+        b.MovePage(b.Pages[0].Id, 2);
+        Assert.Equal([["a"], ["c"], ["b"]], Names(b));
     }
 
     [Fact] public void Editing()

@@ -2,7 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// 壁紙のすぐ上に置く、アイコンの画面。何もない所のクリックは、後ろの本物のデスクトップへそのまま届く。
+/// 壁紙のすぐ上に置く、アイコンの画面。最初のページでは切り替えバーだけを出し、ほかのクリックは後ろの本物のデスクトップへそのまま届く。
 @MainActor
 final class DesktopWindow {
     private let model: PagerModel
@@ -16,7 +16,7 @@ final class DesktopWindow {
         self.model = model
         self.edge = edge
         desk = DeskView(model: model) { edge.toggle() }
-        window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        window = KeyWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         window.level = NSWindow.Level(Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
         window.isOpaque = false
@@ -80,22 +80,27 @@ final class DesktopWindow {
             desk.show(panelOpen: edge.isOpen)
             desk.showsBar = model.showsBar
             desk.theme = Contrast.shared.theme
-            if model.isShowing { window.orderFrontRegardless() } else { window.orderOut(nil) }
+            if model.isPaging { window.orderFrontRegardless() } else { window.orderOut(nil) }
         } onChange: { [weak self] in
             Task { @MainActor in self?.update() }
         }
     }
 }
 
+/// アイコンを出している間だけ、キー操作を受け取れる窓
+private final class KeyWindow: NSWindow {
+    override var canBecomeKey: Bool { contentView?.acceptsFirstResponder == true }
+}
+
 /// マウスを受け取れる、ほとんど見えない色。完全に透明だと、クリックが後ろへ抜けてしまう。
 private let catching = NSColor.black.withAlphaComponent(0.01).cgColor
 
 @MainActor
-final class DeskView: NSView, NSDraggingSource {
+final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     static let side: CGFloat = 52
     static let barHeight: CGFloat = 38
 
-    private let model: PagerModel
+    let model: PagerModel
     private var pageViews: [UUID: PageView] = [:]
     private var shownID: UUID?
     private var shownIndex = 0
@@ -115,7 +120,18 @@ final class DeskView: NSView, NSDraggingSource {
     /// 横に置いたドックの分
     private var left: CGFloat = 0
     private var right: CGFloat = 0
-    var selected: String? { didSet { pageViews.values.forEach { $0.select(selected) } } }
+    var selected: Set<String> = [] { didSet { pageViews.values.forEach { $0.select(selected) } } }
+    /// 何もない所をクリックした
+    var onClick: () -> Void = {}
+    private var press: (at: CGPoint, kept: Set<String>, moved: Bool)?
+    private let box = NSView()
+    /// 矢印キーで動く時の、今の場所
+    var anchor: String?
+    /// 名前を打って選ぶ時の、続けて打った文字
+    var typed: (text: String, time: TimeInterval) = ("", 0)
+    /// 名前を変更しているアイコン
+    weak var editing: IconView?
+    private weak var target: IconView? { didSet { if target !== oldValue { oldValue?.isTarget = false; target?.isTarget = true } } }
 
     init(model: PagerModel, openPanel: @escaping () -> Void) {
         self.model = model
@@ -198,7 +214,11 @@ final class DeskView: NSView, NSDraggingSource {
 
         let view = pageViews[page.id] ?? PageView(desk: self)
         pageViews[page.id] = view
-        view.fill(page, model: model, origin: origin, animated: slides && shownID == page.id)
+        // 最初のページは本物のデスクトップなので、ここには何も並べない
+        let isReal = board.current == 0
+        view.fill(isReal ? Page(name: "", color: 0) : page, model: model, origin: origin, animated: slides && shownID == page.id)
+        layer?.backgroundColor = isReal ? nil : catching
+        if isReal || shownID != page.id { selected = [] }
         view.select(selected)
         guard shownID != page.id else { needsLayout = true; return }
         let old = shownID.flatMap { pageViews[$0] }
@@ -231,59 +251,205 @@ final class DeskView: NSView, NSDraggingSource {
 
     // MARK: ドラッグ
 
-    /// アイコンを持っている間は、何もない所でも受け取れるようにする
     func drag(_ icon: IconView, with event: NSEvent) {
-        guard let entry = model.entries[icon.name] else { return }
-        let item = NSDraggingItem(pasteboardWriter: entry.url as NSURL)
-        item.setDraggingFrame(icon.pictureFrame, contents: icon.picture.image)
-        model.dragging = icon.name
-        layer?.backgroundColor = catching
-        icon.beginDraggingSession(with: [item], event: event, source: self)
+        let names = [icon.name] + selected.filter { $0 != icon.name }.sorted()
+        let items = names.compactMap { name -> NSDraggingItem? in
+            guard let url = model.url(name), let view = shownID.flatMap({ pageViews[$0] })?.icon(name) else { return nil }
+            let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+            item.setDraggingFrame(icon.convert(view.pictureFrame, from: view), contents: view.picture.image)
+            return item
+        }
+        guard !items.isEmpty else { return }
+        model.dragging = names
+        icon.beginDraggingSession(with: items, event: event, source: self)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : [.copy, .link, .generic, .move, .delete]
+        context == .withinApplication ? [.move, .copy, .link] : [.copy, .link, .generic, .move, .delete]
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        layer?.backgroundColor = nil
-        model.dragging = nil
+        let names = model.dragging
+        model.dragging = []
+        // ゴミ箱に落とした。ゴミ箱の側で片付けないことがあるので、残っていれば入れる
+        if operation == .delete {
+            let urls = names.compactMap(model.url)
+            Task { try? await Task.sleep(for: .milliseconds(600)); let left = urls.filter { (try? $0.checkResourceIsReachable()) == true }; if !left.isEmpty { FileWork.trash(left) } }
+        }
+        // 最初のページを開いて、本物のデスクトップに落とした時は、最初のページへ戻す
+        if model.isPaging, !model.isShowing, !operation.isEmpty { model.move(names, to: model.board.pages[0].id) }
     }
 
-    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { model.dragging == nil ? [] : .move }
-    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { model.dragging == nil ? [] : .move }
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { operation(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { operation(sender) }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { target = nil }
+    override func draggingEnded(_ sender: any NSDraggingInfo) { target = nil }
+
+    /// 落とすと中に入る物（フォルダ、ディスク、アプリ）が、マウスの下にあるか
+    private func receiver(_ sender: any NSDraggingInfo) -> IconView? {
+        let p = convert(sender.draggingLocation, from: nil)
+        guard let view = shownID.flatMap({ pageViews[$0] }), let icon = view.icon(at: p), let url = model.url(icon.name), url.hasDirectoryPath, !model.dragging.contains(icon.name), !model.names(in: sender.draggingPasteboard).contains(icon.name) else { return nil }
+        return url.pathExtension == "app" || !NSWorkspace.shared.isFilePackage(atPath: url.path(percentEncoded: false)) ? icon : nil
+    }
+
+    private func isSameDisk(_ a: URL, _ b: URL) -> Bool {
+        func id(_ u: URL) -> (any NSObjectProtocol)? { (try? u.resourceValues(forKeys: [.volumeIdentifierKey]))?.volumeIdentifier }
+        return id(a)?.isEqual(id(b)) == true
+    }
+
+    /// ほかのアプリから来た物は、Finder と同じように、同じディスクなら移動、違うディスクならコピーにする
+    private func operation(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard model.isShowing else { return [] }
+        // Option を押している間は「コピー」だけ、⌘ と Option なら「エイリアス」だけが残る
+        let mask = sender.draggingSourceOperationMask
+        target = receiver(sender)
+        if let url = target.flatMap({ model.url($0.name) }), let first = Self.files(sender).first {
+            if url.pathExtension == "app" { return mask.contains(.generic) ? .generic : mask.contains(.link) ? .link : .copy }
+            return mask.contains(.move) && isSameDisk(first, url) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : []
+        }
+        if !model.dragging.isEmpty || !model.names(in: sender.draggingPasteboard).isEmpty { return mask.contains(.move) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : .generic }
+        if sender.draggingPasteboard.canReadObject(forClasses: [NSFilePromiseReceiver.self]) { return .copy }
+        guard let first = Self.files(sender).first else { return [] }
+        return isSameDisk(first, model.folder.url) && mask.contains(.move) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : []
+    }
+
+    /// フォルダの上で少し待つと、そのフォルダが開く
+    func springLoadingEntered(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions { springs(draggingInfo) }
+    func springLoadingUpdated(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions { springs(draggingInfo) }
+    private func springs(_ info: any NSDraggingInfo) -> NSSpringLoadingOptions { receiver(info).flatMap { model.url($0.name) }?.pathExtension == "app" || receiver(info) == nil ? .disabled : .enabled }
+    func springLoadingHighlightChanged(_ draggingInfo: any NSDraggingInfo) {}
+    func springLoadingActivated(_ activated: Bool, draggingInfo: any NSDraggingInfo) {
+        if activated, let url = receiver(draggingInfo).flatMap({ model.url($0.name) }) { NSWorkspace.shared.open(url) }
+    }
+
+    private static func files(_ sender: any NSDraggingInfo) -> [URL] { sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let name = model.dragging else { return false }
-        let p = convert(sender.draggingLocation, from: nil)
-        model.put(name, at: model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y)))
+        let way = operation(sender), p = convert(sender.draggingLocation, from: nil)
+        guard !way.isEmpty else { return false }
+        let files = Self.files(sender)
+        if let url = target.flatMap({ model.url($0.name) }), !files.isEmpty {
+            target = nil
+            if url.pathExtension == "app" { NSWorkspace.shared.open(files, withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) } else { FileWork.bring(files, into: url, moves: way == .move) }
+            return true
+        }
+        let cell = model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y)), here = model.names(in: sender.draggingPasteboard)
+        if !model.dragging.isEmpty || !here.isEmpty {
+            let names = model.dragging.isEmpty ? here : model.dragging
+            if way == .copy { FileWork.bring(files, into: model.folder.url, moves: false); return true }
+            if way == .link { FileWork.aliases(files); return true }
+            model.put(names, at: cell)
+            selected = Set(names)
+            return true
+        }
+        let folder = model.folder.url
+        if let promised = sender.draggingPasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promised.isEmpty {
+            for one in promised { one.receivePromisedFiles(atDestination: folder, options: [:], operationQueue: .init()) { _, _ in } }
+            return true
+        }
+        FileWork.bring(files, into: folder, moves: way == .move)
         return true
     }
 
+    /// 名前を変えた後も、選んだままにする
+    func follow(_ url: URL) { model.placeNew(url, at: nil) { [weak self] name in self?.selected = [name]; self?.anchor = name } }
+
     // MARK: クリック
 
-    func open(_ name: String) { model.open(name) }
+    func open(_ name: String) { model.open(selected.contains(name) ? selected.sorted() : [name]) }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// 何もない所を押した。動かしたら囲んで選び、動かさなければ壁紙のクリックにする
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) { return rightMouseDown(with: event) }
+        takeKeys()
+        let adds = !event.modifierFlags.isDisjoint(with: [.command, .shift])
+        press = (convert(event.locationInWindow, from: nil), adds ? selected : [], !selected.isEmpty && !adds || adds)
+        if !adds { selected = [] }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = press else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        if box.superview == nil {
+            guard hypot(p.x - start.at.x, p.y - start.at.y) > 4 else { return }
+            press?.moved = true
+            box.wantsLayer = true
+            box.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.16).cgColor
+            box.layer?.borderColor = NSColor.white.withAlphaComponent(0.7).cgColor
+            box.layer?.borderWidth = 1
+            addSubview(box)
+        }
+        box.frame = CGRect(x: min(p.x, start.at.x), y: min(p.y, start.at.y), width: abs(p.x - start.at.x), height: abs(p.y - start.at.y))
+        let inside = shownID.flatMap { pageViews[$0] }?.names(in: box.frame) ?? []
+        if selected != start.kept.symmetricDifference(inside) { selected = start.kept.symmetricDifference(inside) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        box.removeFromSuperview()
+        // 選んでいた物を外すためのクリックでは、アプリを隠さない
+        if let press, !press.moved, event.clickCount == 1 { onClick() }
+        press = nil
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard model.isShowing else { return super.rightMouseDown(with: event) }
+        takeKeys()
+        selected = []
+        NSMenu.popUpContextMenu(deskMenu(at: convert(event.locationInWindow, from: nil)), with: event, for: self)
+    }
+
+    /// アイコンを押した時の選び方
+    func select(_ name: String, with event: NSEvent) {
+        takeKeys()
+        anchor = name
+        if !event.modifierFlags.isDisjoint(with: [.command, .shift]) { selected.formSymmetricDifference([name]) } else if !selected.contains(name) { selected = [name] }
+    }
+
+    /// 前のアプリからキー操作を受け取る。名前の変更中なら、そこで決まる
+    private func takeKeys() {
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKey()
+        window?.makeFirstResponder(self)
+    }
+
+    func rename(_ name: String) {
+        takeKeys()
+        shownID.flatMap { pageViews[$0] }?.icon(name)?.edit()
+    }
+
+    func newFolder(at cell: Cell?) {
+        FileWork.newFolder(in: model.folder.url) { made in
+            model.placeNew(made, at: cell) { [weak self] name in
+                self?.selected = [name]
+                self?.anchor = name
+                // 新しいアイコンが並ぶのを待つ
+                Task { try? await Task.sleep(for: .milliseconds(120)); self?.rename(name) }
+            }
+        }
+    }
 
     func deskMenu(at p: CGPoint) -> NSMenu {
         let cell = model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y))
-        return DeskMenu.make(folder: model.folder.url, sort: { [model] in model.arrange(by: $0) }, placed: { [model] in model.placeNew($0, at: cell) })
+        return DeskMenu.make(folder: model.folder.url, sort: { [model] in model.arrange(by: $0) }, newFolder: { [weak self] in self?.newFolder(at: cell) })
     }
 
     func menu(for name: String) -> NSMenu {
-        let menu = NSMenu()
+        let menu = NSMenu(), names = [name] + selected.filter { $0 != name }.sorted()
         func add(_ title: String, to menu: NSMenu, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
             let item = ActionItem(title: title, run: run)
             menu.addItem(item)
             return item
         }
-        if let url = model.url(name) { IconMenu.fill(menu, url: url, isDisk: name.hasPrefix("/")) { [model] in model.reveal(name) } }
+        IconMenu.fill(menu, urls: names.compactMap(model.url), hasDisk: names.contains { $0.hasPrefix("/") }) { [weak self] in self?.rename(name) }
         let others = model.board.pages.filter { $0.id != model.board.page.id }
         if !others.isEmpty {
             menu.addItem(.separator())
             let move = menu.addItem(withTitle: "ページに移動", action: nil, keyEquivalent: "")
             let list = NSMenu()
             for page in others {
-                add(page.name, to: list) { [model] in model.move(name, to: page.id) }.image = PageColor.dot(page.color)
+                add(page.name, to: list) { [model] in model.move(names, to: page.id) }.image = PageColor.dot(page.color)
             }
             move.submenu = list
         }
@@ -329,11 +495,11 @@ final class PageView: NSView {
                 let icon = icons[item.name]
                 if let icon {
                     if animated { icon.animator().frame = frame } else { icon.frame = frame }
-                    icon.set(label: entry.label, image: model.pictures[item.name], scale: grid.scale)
+                    icon.set(label: entry.label, tags: entry.tags, image: model.pictures[item.name], scale: grid.scale)
                 } else {
                     let made = IconView(name: item.name, desk: desk)
                     made.frame = frame
-                    made.set(label: entry.label, image: model.pictures[item.name], scale: grid.scale)
+                    made.set(label: entry.label, tags: entry.tags, image: model.pictures[item.name], scale: grid.scale)
                     icons[item.name] = made
                     addSubview(made)
                 }
@@ -341,10 +507,15 @@ final class PageView: NSView {
         }
     }
 
-    func select(_ name: String?) { for (n, icon) in icons { icon.isSelected = n == name } }
+    func select(_ names: Set<String>) { for (n, icon) in icons { icon.isSelected = names.contains(n) } }
+    func icon(_ name: String) -> IconView? { icons[name] }
+    func names(in box: CGRect) -> Set<String> { Set(icons.filter { $0.value.frame.insetBy(dx: 14, dy: 6).intersects(box) }.map(\.key)) }
+    func icon(at p: CGPoint) -> IconView? { icons.values.first { $0.frame.insetBy(dx: 12, dy: 4).contains(p) } }
+    /// 何もない所は、後ろの DeskView が受け取る
+    override func hitTest(_ point: NSPoint) -> NSView? { let hit = super.hitTest(point); return hit === self ? nil : hit }
 }
 
-final class IconView: NSView {
+final class IconView: NSView, NSTextFieldDelegate {
     let name: String
     let picture = NSImageView()
     private let label = NSTextField(wrappingLabelWithString: "")
@@ -382,15 +553,20 @@ final class IconView: NSView {
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     // 中の絵や文字ではなく、いつもこのアイコン全体で受け取る
-    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func hitTest(_ point: NSPoint) -> NSView? { if let field, let hit = super.hitTest(point), hit === field || hit.isDescendant(of: field) { return hit }; return super.hitTest(point) == nil ? nil : self }
 
     var isSelected = false {
         didSet { paint() }
     }
+    /// ドラッグしている物を、中に入れられる
+    var isTarget = false { didSet { paint() } }
+    private var field: NSTextField?
+    private var renaming: Task<Void, Never>?
+    private var wasOnly = false
     private var isHovered = false { didSet { paint() } }
 
     private func paint() {
-        layer?.backgroundColor = isSelected ? NSColor.white.withAlphaComponent(0.24).cgColor : isHovered ? NSColor.white.withAlphaComponent(0.12).cgColor : catching
+        layer?.backgroundColor = isTarget ? NSColor.controlAccentColor.withAlphaComponent(0.55).cgColor : isSelected ? NSColor.white.withAlphaComponent(0.24).cgColor : isHovered ? NSColor.white.withAlphaComponent(0.12).cgColor : catching
     }
 
     override func updateTrackingAreas() {
@@ -404,11 +580,28 @@ final class IconView: NSView {
 
     var pictureFrame: CGRect { picture.frame }
 
-    func set(label text: String, image: NSImage?, scale: CGFloat) {
-        if label.stringValue != text { label.stringValue = text; toolTip = text; setAccessibilityLabel(text) }
+    private var shown: (text: String, tags: [String], scale: CGFloat) = ("", [], 0)
+
+    func set(label text: String, tags: [String], image: NSImage?, scale: CGFloat) {
+        if shown != (text, tags, scale) {
+            shown = (text, tags, scale)
+            let style = NSMutableParagraphStyle(), font = NSFont.systemFont(ofSize: max(12 * scale, 9), weight: .medium), all = NSMutableAttributedString()
+            style.alignment = .center
+            // Finder と同じように、タグの色を名前の前に出す
+            for tag in tags.suffix(3) {
+                guard let n = NSWorkspace.shared.fileLabels.firstIndex(of: tag) else { continue }
+                all.append(NSAttributedString(string: "●", attributes: [.font: NSFont.systemFont(ofSize: max(9 * scale, 7)), .foregroundColor: NSWorkspace.shared.fileLabelColors[n]]))
+            }
+            if all.length > 0 { all.append(NSAttributedString(string: " ")) }
+            all.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white]))
+            all.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: all.length))
+            label.font = font
+            label.attributedStringValue = all
+            toolTip = text
+            setAccessibilityLabel(text)
+        }
         if picture.image !== image { picture.image = image }
         self.scale = scale
-        label.font = .systemFont(ofSize: max(12 * scale, 9), weight: .medium)
         needsLayout = true
     }
 
@@ -420,8 +613,10 @@ final class IconView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        desk.selected = name
-        start = event.locationInWindow
+        renaming?.cancel()
+        wasOnly = desk.selected == [name] && window?.isKeyWindow == true && event.modifierFlags.isDisjoint(with: [.command, .shift, .control, .option])
+        desk.select(name, with: event)
+        start = desk.selected.contains(name) ? event.locationInWindow : nil
         if event.modifierFlags.contains(.control) { showMenu(event) } else if event.clickCount == 2 { start = nil; desk.open(name) }
     }
 
@@ -431,8 +626,24 @@ final class IconView: NSView {
         desk.drag(self, with: event)
     }
 
+    /// まとめて選んだ中の1つを、動かさずにクリックした時は、それだけを選ぶ
+    override func mouseUp(with event: NSEvent) {
+        if start != nil, event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+            desk.selected = [name]
+            // 選んである物の名前の所を、もう一度ゆっくりクリックすると、名前を変更できる
+            if wasOnly, event.clickCount == 1, convert(event.locationInWindow, from: nil).y > label.frame.minY {
+                renaming = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(NSEvent.doubleClickInterval))
+                    guard let self, !Task.isCancelled, self.desk.selected == [self.name], self.desk.model.dragging.isEmpty else { return }
+                    self.desk.rename(self.name)
+                }
+            }
+        }
+        start = nil
+    }
+
     override func rightMouseDown(with event: NSEvent) {
-        desk.selected = name
+        if !desk.selected.contains(name) { desk.selected = [name] }
         showMenu(event)
     }
 
@@ -440,6 +651,54 @@ final class IconView: NSView {
         start = nil
         NSMenu.popUpContextMenu(desk.menu(for: name), with: event, for: self)
     }
+
+    // MARK: 名前の変更
+
+    /// アイコンの下で、じかに名前を変える。Return で決まり、Esc でやめる
+    func edit() {
+        guard field == nil, !name.hasPrefix("/"), let url = desk.model.url(name) else { return }
+        let text = NSTextField(string: FileManager.default.displayName(atPath: url.path(percentEncoded: false)))
+        text.font = label.font
+        text.alignment = .center
+        text.delegate = self
+        text.drawsBackground = true
+        text.focusRingType = .exterior
+        text.cell?.usesSingleLineMode = true
+        text.cell?.isScrollable = true
+        text.setAccessibilityLabel("名前")
+        text.frame = CGRect(x: 2, y: label.frame.minY, width: bounds.width - 4, height: 22)
+        addSubview(text)
+        (field, label.isHidden, desk.editing) = (text, true, self)
+        window?.makeFirstResponder(text)
+        // Finder と同じように、拡張子を除いた部分を選んでおく
+        let shown = text.stringValue, ext = url.pathExtension
+        let count = !url.hasDirectoryPath && !ext.isEmpty && shown.hasSuffix("." + ext) ? (shown as NSString).length - (ext as NSString).length - 1 : (shown as NSString).length
+        text.currentEditor()?.selectedRange = NSRange(location: 0, length: count)
+    }
+
+    private func finish(saves: Bool) {
+        guard let text = field else { return }
+        (field, label.isHidden, desk.editing) = (nil, false, nil)
+        let old = desk.model.url(name), new = text.stringValue
+        let returns = window?.firstResponder === text.currentEditor()
+        text.removeFromSuperview()
+        if returns { window?.makeFirstResponder(desk) }
+        guard saves, let old, new != FileManager.default.displayName(atPath: old.path(percentEncoded: false)) else { return }
+        // 拡張子を隠しているファイルは、変えた後も付けておく
+        let hides = (try? old.resourceValues(forKeys: [.hasHiddenExtensionKey]))?.hasHiddenExtension == true && !old.pathExtension.isEmpty
+        if let made = FileWork.rename(old, to: hides ? new + "." + old.pathExtension : new) { desk.follow(made) }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): finish(saves: true)
+        case #selector(NSResponder.cancelOperation(_:)): finish(saves: false)
+        default: return false
+        }
+        return true
+    }
+
+    func controlTextDidEndEditing(_ notification: Notification) { finish(saves: true) }
 
     override func accessibilityPerformPress() -> Bool { desk.open(name); return true }
 }

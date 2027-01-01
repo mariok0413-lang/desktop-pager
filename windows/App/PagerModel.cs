@@ -46,8 +46,10 @@ internal sealed class PagerModel
     public bool SaveFailed { get; private set; }
     /// <summary>名前と色を編集中のページ。</summary>
     public Guid? Editing { get; private set; }
-    /// <summary>今ドラッグしているアイコン。</summary>
-    public string? Dragging { get; private set; }
+    /// <summary>今ドラッグしているアイコン。先頭が、つかんでいるもの。</summary>
+    public IReadOnlyList<string>? Dragging { get; private set; }
+    /// <summary>最初のページで、エクスプローラーがドラッグしている。</summary>
+    public bool IsExplorerDrag { get; private set; }
     /// <summary>ドラッグ中のマウスが重なっている場所。</summary>
     public string? Hover => _spot?.Key;
     public (double Width, double Height) Area { get; private set; } = (1200, 700);
@@ -64,8 +66,12 @@ internal sealed class PagerModel
         _hold.Stop();
     }
 
-    /// <summary>ページ分けをして、デスクトップに自前のアイコンを出している間。</summary>
-    public bool IsShowing => IsReady && !IsDenied && Board.IsOn;
+    /// <summary>ページ分けをしている間。</summary>
+    public bool IsPaging => IsReady && !IsDenied && Board.IsOn;
+    /// <summary>自前のアイコンを出している間。最初のページでは、本物のデスクトップをそのまま見せる。</summary>
+    public bool IsShowing => IsPaging && Board.Current > 0;
+    /// <summary>最初のページには、ほかのページに入れたものも見える。</summary>
+    public int CountOf(Page page) => page == Board.Pages[0] ? Entries.Count : Items(page).Count;
     public List<Item> Items(Page page) => page.Items.Where(i => Entries.ContainsKey(i.Name)).ToList();
     public Grid GridFor(Page page) => new(Area.Width, Area.Height, Items(page).Count);
 
@@ -152,15 +158,15 @@ internal sealed class PagerModel
     public void SaveEdit(Guid id, string name, int color) { Change(b => b.Edit(id, name, color)); Edit(null); }
     public void RemovePage(Guid id) { Change(b => b.RemovePage(id)); Edit(null); }
     public void MovePage(Guid id, int place) => Change(b => b.MovePage(id, place));
-    public void Move(string name, Guid id) => Change(b => b.Move(name, id));
-    public void Put(string name, Cell cell) { var grid = GridFor(Board.Page); Change(b => b.Put(name, cell, grid)); }
+    public void Move(IReadOnlyList<string> names, Guid id) => Change(b => { foreach (var n in names) b.Move(n, id); });
+    public void Put(IReadOnlyList<string> names, Cell cell) { var grid = GridFor(Board.Page); Change(b => b.Put(names, cell, grid)); }
 
     // ドラッグ
 
-    public void SetDragging(string? name)
+    public void SetDragging(IReadOnlyList<string>? names, bool isExplorer = false)
     {
-        if (name is null) SetSpot(null);
-        Dragging = name;
+        if (names is null) SetSpot(null);
+        (Dragging, IsExplorerDrag) = (names, isExplorer);
         Changed?.Invoke();
     }
 

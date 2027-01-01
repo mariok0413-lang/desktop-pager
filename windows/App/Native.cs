@@ -55,6 +55,9 @@ internal static class Native
     [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(nint m, uint flags, int x, int y, nint h, nint p);
     [DllImport("user32.dll")] private static extern bool PostMessage(nint h, uint msg, nint w, nint l);
 
+    public static nint EmptyMenu() => CreatePopupMenu();
+    public static void CloseMenu(nint menu) => DestroyMenu(menu);
+
     [StructLayout(LayoutKind.Sequential)] private struct AppBar { public int Size; public nint Hwnd; public uint Message, Edge; public NativeRect Rect; public nint Param; }
     [DllImport("shell32.dll")] private static extern nint SHAppBarMessage(uint msg, ref AppBar data);
 
@@ -158,6 +161,66 @@ internal static class Native
         try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); }
     }
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern int SHParseDisplayName(string path, nint bind, out nint id, uint ask, out uint got);
+    [DllImport("shell32.dll")] private static extern int SHCreateShellItemArrayFromIDLists(uint count, nint[] ids, [MarshalAs(UnmanagedType.Interface)] out IShellItemArray? items);
+
+    /// <summary>1つ、またはまとめて選んだものから、ドラッグの中身や右クリックメニューを受け取る。</summary>
+    public static nint? Bind(IReadOnlyList<string> paths, Guid handler, Guid iid)
+    {
+        nint result;
+        if (paths.Count == 1) return Item(paths[0]) is { } item && item.BindToHandler(0, handler, iid, out result) == 0 ? result : null;
+        var ids = new List<nint>();
+        try
+        {
+            foreach (var p in paths) if (SHParseDisplayName(p, 0, out var id, 0, out _) == 0) ids.Add(id);
+            return ids.Count > 0 && SHCreateShellItemArrayFromIDLists((uint)ids.Count, ids.ToArray(), out var items) == 0 && items!.BindToHandler(0, handler, iid, out result) == 0 ? result : null;
+        }
+        finally { foreach (var id in ids) Marshal.FreeCoTaskMem(id); }
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint FindWindowEx(nint parent, nint after, string cls, string? name);
+
+    /// <summary>本物のデスクトップに「貼り付け」「元に戻す」を頼む。選んだ項目は渡さないので、隠れているアイコンには影響しない。</summary>
+    public static void TellDesktop(uint command)
+    {
+        var view = FindWindowEx(FindWindow("Progman", null), 0, "SHELLDLL_DefView", null);
+        for (nint w = 0; view == 0 && (w = FindWindowEx(0, w, "WorkerW", null)) != 0;) view = FindWindowEx(w, 0, "SHELLDLL_DefView", null);
+        if (view != 0) PostMessage(view, 0x111, (nint)command, 0);
+    }
+
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint h, uint kind);
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] private static extern int GetMessage(out Message m, nint h, uint min, uint max);
+    [StructLayout(LayoutKind.Sequential)] private struct Message { public nint Window; public uint Kind; public nint W, L; public uint Time; public NativePoint Point; public uint More; }
+    private static HookProc? _deskProc;
+
+    /// <summary>左ボタンが押されたままか。左右を入れ替える設定にも合わせる。</summary>
+    public static bool IsHeld => GetAsyncKeyState(GetSystemMetrics(23) != 0 ? 2 : 1) < 0;
+    /// <summary>Ctrl か Shift を押しているか。</summary>
+    public static bool IsAdding => GetAsyncKeyState(0x11) < 0 || GetAsyncKeyState(0x10) < 0;
+
+    /// <summary>本物のデスクトップの上で左ボタンが押された時に知らせる。クリックはそのままエクスプローラーへ届く。
+    /// 画面の仕事が混んでいてもマウスが重くならないように、専用のスレッドで受け取る。</summary>
+    public static void WatchDesktop(Action<NativePoint> pressed)
+    {
+        nint Proc(int code, nint message, nint data)
+        {
+            if (code >= 0 && message == 0x201)
+            {
+                var p = Marshal.PtrToStructure<NativePoint>(data);
+                if (IsDesktop(GetAncestor(WindowFromPoint(p), 2))) pressed(p);
+            }
+            return CallNextHookEx(0, code, message, data);
+        }
+        _deskProc = Proc; // 使っている間は片付けられないように持っておく
+        new Thread(() =>
+        {
+            if (SetWindowsHookEx(14, _deskProc, GetModuleHandle(null), 0) == 0) return;
+            while (GetMessage(out _, 0, 0, 0) > 0) { }
+        }) { IsBackground = true }.Start();
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct Info { public uint Attributes; public FILETIME Created, Read, Written; public uint Volume, SizeHigh, SizeLow, Links, High, Low; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint CreateFile(string name, uint access, uint share, nint sec, uint mode, uint flags, nint template);
     [DllImport("kernel32.dll")] private static extern bool GetFileInformationByHandle(nint h, out Info info);
@@ -208,6 +271,17 @@ internal interface IShellItem
     [PreserveSig] int BindToHandler(nint bind, in Guid handler, in Guid iid, out nint result);
     [PreserveSig] int GetParent(out nint parent);
     [PreserveSig] int GetDisplayName(uint kind, out nint name);
+}
+
+[ComImport, Guid("B63EA76D-1F85-456F-A19C-48159EFA858B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IShellItemArray
+{
+    [PreserveSig] int BindToHandler(nint bind, in Guid handler, in Guid iid, out nint result);
+    [PreserveSig] int GetPropertyStore(int flags, in Guid iid, out nint result);
+    [PreserveSig] int GetPropertyDescriptionList(nint key, in Guid iid, out nint result);
+    [PreserveSig] int GetAttributes(int flags, uint mask, out uint attributes);
+    [PreserveSig] int GetCount(out uint count);
+    [PreserveSig] int GetItemAt(uint index, [MarshalAs(UnmanagedType.Interface)] out IShellItem? item);
 }
 
 [ComImport, Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -1,0 +1,29 @@
+name: 入れる前と後を比べる（Mac）
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner: { description: "動かす Mac", required: false, default: xcode-27 }
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix: { mode: [before, home, page] }
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: 組み立て
+        run: |
+          xcodebuild build -project macos/DesktopPager.xcodeproj -scheme DesktopPager -configuration Debug -destination 'platform=macOS' -derivedDataPath out | tail -2
+          swiftc -swift-version 5 -o compare .github/check/compare.swift
+      - name: 操作する
+        timeout-minutes: 11
+        run: mkdir -p shots; sw_vers; ./compare ${{ matrix.mode }} "$PWD/shots" "$PWD/out/Build/Products/Debug/DesktopPager.app/Contents/MacOS/DesktopPager" 2>&1 | tee shots/${{ matrix.mode }}.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "compare-${{ matrix.mode }}", path: shots, retention-days: 3 }

@@ -102,23 +102,19 @@ struct ArrowButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .onDrop(of: [.fileURL], isTargeted: $isOver) { _ in
-            guard let name = model.dragging else { return false }
-            model.drop(name, to: model.board.page.id)
-            return true
-        }
+        .onDrop(of: [.fileURL], delegate: PageDrop(model: model, page: model.board.page.id, isOver: $isOver))
         .task(id: isOver) {
-            while isOver, model.dragging != nil {
+            while isOver, !model.dragging.isEmpty {
                 try? await Task.sleep(for: .milliseconds(650))
-                guard !Task.isCancelled, isOver, model.dragging != nil, NSEvent.pressedMouseButtons & 1 != 0 else { return }
+                guard !Task.isCancelled, isOver, !model.dragging.isEmpty, NSEvent.pressedMouseButtons & 1 != 0 else { return }
                 model.step(step)
             }
         }
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: step < 0 ? .leading : .trailing)
-        .opacity((edge.isOpen || model.dragging != nil) && model.isShowing ? 1 : 0)
+        .opacity((edge.isOpen || !model.dragging.isEmpty) && model.isPaging ? 1 : 0)
         .animation(.easeOut(duration: 0.2), value: edge.isOpen)
-        .animation(.easeOut(duration: 0.2), value: model.dragging != nil)
+        .animation(.easeOut(duration: 0.2), value: !model.dragging.isEmpty)
         .animation(.spring(duration: 0.35, bounce: 0.3), value: wide)
         .accessibilityLabel(step < 0 ? "前のページ" : "次のページ")
     }
@@ -138,8 +134,8 @@ struct DragStrip: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Contrast.shared.isOn ? AnyShapeStyle(Contrast.panel) : AnyShapeStyle(.regularMaterial))
         .overlay(alignment: .bottom) { Band() }
-        .offset(y: model.dragging == nil ? -120 : 0)
-        .animation(.timingCurve(0.22, 0.9, 0.25, 1, duration: 0.3), value: model.dragging != nil)
+        .offset(y: model.dragging.isEmpty ? -120 : 0)
+        .animation(.timingCurve(0.22, 0.9, 0.25, 1, duration: 0.3), value: !model.dragging.isEmpty)
     }
 }
 
@@ -168,15 +164,11 @@ private struct StripChip: View {
         .contentShape(.rect)
         .scaleEffect(isOver ? 1.05 : 1, anchor: .bottom)
         .animation(.spring(duration: 0.3, bounce: 0.25), value: isOver)
-        .onDrop(of: [.fileURL], isTargeted: $isOver) { _ in
-            guard let name = model.dragging else { return false }
-            model.drop(name, to: page.id)
-            return true
-        }
+        .onDrop(of: [.fileURL], delegate: PageDrop(model: model, page: page.id, isOver: $isOver))
         .task(id: isOver) {
             guard isOver else { return }
             try? await Task.sleep(for: .milliseconds(650))
-            if !Task.isCancelled, isOver, model.dragging != nil, NSEvent.pressedMouseButtons & 1 != 0 { // 手を離した後に、遅れて開かないように
+            if !Task.isCancelled, isOver, !model.dragging.isEmpty, NSEvent.pressedMouseButtons & 1 != 0 { // 手を離した後に、遅れて開かないように
                 model.go(to: index) }
         }
     }
@@ -319,7 +311,7 @@ private struct PageRow: View {
                     Image(systemName: "folder.fill").font(.system(size: 28)).foregroundStyle(PageColor.color(page.color).gradient).frame(width: 40)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(page.name).fontWeight(.semibold).lineLimit(1)
-                        Text("\(model.items(of: page).count)個").font(.callout).foregroundStyle(.secondary)
+                        Text("\(model.count(of: page))個").font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                 }
@@ -328,11 +320,16 @@ private struct PageRow: View {
             .buttonStyle(.plain)
             .accessibilityAddTraits(isCurrent ? .isSelected : [])
             SmallButton("編集", "pencil") { model.editing = page.id }
+            if index == 0 {
+                // 最初のページは本物のデスクトップなので、いつも一番上
+                Image(systemName: "house").foregroundStyle(.secondary).frame(width: 30, height: 30).help("元のデスクトップ。すべてのアイコンを表示します").accessibilityLabel("元のデスクトップ")
+            } else {
             Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).frame(width: 30, height: 30).contentShape(.rect)
                 .gesture(reorder)
                 .help("ドラッグで並べ替え")
                 .accessibilityLabel("\(page.name)の並べ替え")
                 .accessibilityAdjustableAction { model.movePage(page.id, to: index + ($0 == .increment ? 1 : -1)) }
+            }
         }
         .padding(.trailing, 4)
         .frame(height: Self.height)
@@ -340,11 +337,7 @@ private struct PageRow: View {
         .overlay { if isOver || isCurrent && Contrast.shared.isOn { RoundedRectangle(cornerRadius: Contrast.radius(10)).strokeBorder(Contrast.shared.isOn ? isOver ? Contrast.yellow : Contrast.cyan : .accentColor, lineWidth: isOver ? 2 : 1.5) } }
         .opacity(startIndex == nil ? 1 : 0.6)
         .onHover { isHovered = $0 }
-        .onDrop(of: [.fileURL], isTargeted: $isOver) { _ in
-            guard let name = model.dragging else { return false }
-            model.drop(name, to: page.id)
-            return true
-        }
+        .onDrop(of: [.fileURL], delegate: PageDrop(model: model, page: page.id, isOver: $isOver))
     }
 
     private var reorder: some Gesture {
@@ -384,8 +377,8 @@ private struct PageEditor: View {
                 Button("保存", action: save).prominent()
                 Button("キャンセル") { model.editing = nil }
                 Spacer()
-                if model.board.pages.count > 1 {
-                    Button("削除", role: .destructive) { model.removePage(page.id) }.help("中のアイコンは、隣のページへ移動します")
+                if model.board.pages.first?.id != page.id {
+                    Button("削除", role: .destructive) { model.removePage(page.id) }.help("中のアイコンは、最初のページに戻ります")
                 }
             }
         }
@@ -395,4 +388,22 @@ private struct PageEditor: View {
     }
 
     private func save() { model.edit(page.id, name: name, color: color) }
+}
+
+/// ページへ落とす所。ファイルは動かさないので、コピーの「＋」は出さない
+private struct PageDrop: DropDelegate {
+    let model: PagerModel
+    let page: UUID
+    @Binding var isOver: Bool
+
+    func validateDrop(info: DropInfo) -> Bool { !model.dragging.isEmpty }
+    func dropEntered(info: DropInfo) { isOver = true }
+    func dropExited(info: DropInfo) { isOver = false }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        isOver = false
+        guard !model.dragging.isEmpty else { return false }
+        model.drop(to: page)
+        return true
+    }
 }

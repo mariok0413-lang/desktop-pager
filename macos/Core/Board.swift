@@ -29,7 +29,8 @@ struct Page: Codable, Equatable, Identifiable, Sendable {
     var items: [Item] = []
 }
 
-/// アイコンの分け方。覚えておくのは「どのページに見せるか」だけで、ファイルそのものは動かさない。
+/// アイコンの分け方。最初のページは本物のデスクトップで、全部のアイコンが見える。ほかのページに入れた物だけを、そのページに覚える。
+/// 最初のページの items は「どのページにも入れていない物」。覚えておくのは「どのページに見せるか」だけで、ファイルそのものは動かさない。
 struct Board: Codable, Equatable, Sendable {
     static let colors = 6
     static let nameLimit = 20
@@ -75,27 +76,28 @@ struct Board: Codable, Equatable, Sendable {
         pages[n].color = min(max(color, 0), Self.colors - 1)
     }
 
-    /// 中身は隣のページへ移す。最後の1つは消せない。
+    /// 中身は最初のページに戻す。最初のページは消せない。
     mutating func removePage(_ id: UUID) {
-        guard pages.count > 1, let n = index(of: id) else { return }
+        guard let n = index(of: id), n > 0 else { return }
         let shown = pages[current].id
-        let neighbor = pages[n == 0 ? 1 : n - 1].id
+        let neighbor = pages[n - 1].id
         let items = pages.remove(at: n).items.map { Item(name: $0.name, number: $0.number) }
-        if let to = index(of: neighbor) { pages[to].items += items }
+        pages[0].items += items
         current = index(of: shown == id ? neighbor : shown) ?? 0
     }
 
+    /// 最初のページは、いつも一番上
     mutating func movePage(_ id: UUID, to place: Int) {
-        guard let n = index(of: id) else { return }
+        guard let n = index(of: id), n > 0 else { return }
         let shown = pages[current].id
         let page = pages.remove(at: n)
-        pages.insert(page, at: min(max(place, 0), pages.count))
+        pages.insert(page, at: min(max(place, 1), pages.count))
         current = index(of: shown) ?? 0
     }
 
     // MARK: アイコン
 
-    /// 今あるファイルに合わせる。新しい物は開いているページへ、いっぱいなら空きのあるページへ、どこもいっぱいなら新しいページへ入れる。
+    /// 今あるファイルに合わせる。新しい物は開いているページへ、いっぱいなら最初のページへ入れる。
     mutating func sync(_ files: [DesktopFile], capacity: Int) {
         let capacity = max(capacity, 1)
         var left = Dictionary(files.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
@@ -126,15 +128,8 @@ struct Board: Codable, Equatable, Sendable {
         }
         for file in files where left[file.name] != nil {
             left[file.name] = nil
-            pages[roomyPage(capacity)].items.append(Item(name: file.name, number: file.number))
+            pages[current > 0 && pages[current].items.count >= capacity ? 0 : current].items.append(Item(name: file.name, number: file.number))
         }
-    }
-
-    private mutating func roomyPage(_ capacity: Int) -> Int {
-        if pages[current].items.count < capacity { return current }
-        if let n = pages.firstIndex(where: { $0.items.count < capacity }) { return n }
-        pages.append(Page(name: "ページ \(pages.count + 1)", color: pages.count % Self.colors))
-        return pages.count - 1
     }
 
     mutating func move(_ name: String, to id: UUID) {
@@ -158,6 +153,25 @@ struct Board: Codable, Equatable, Sendable {
             pages[current].items[other].cell = old ?? pages[current].items[i].cell
         }
         pages[current].items[i].cell = cell
+    }
+
+    /// まとめて持った物を、並びの形を保ったまま置く。lead は、つかんでいた物。先に別の物がある所は避けて、近くの空きに入れる。
+    mutating func put(_ names: [String], lead: String, at cell: Cell, grid: Grid) {
+        guard names.count > 1 else { return put(lead, at: cell, grid: grid) }
+        let old = grid.places(of: page.items)
+        for name in names { move(name, to: page.id) }
+        for i in pages[current].items.indices { pages[current].items[i].cell = names.contains(pages[current].items[i].name) ? nil : old[pages[current].items[i].name] }
+        var used = Set(pages[current].items.compactMap(\.cell))
+        let all = (0..<grid.capacity).map { Cell(column: $0 / grid.rows, row: $0 % grid.rows) }
+        for name in [lead] + names.filter({ $0 != lead }) {
+            guard let i = pages[current].items.firstIndex(where: { $0.name == name }) else { continue }
+            var want = cell
+            if let own = old[name], let base = old[lead] { want = Cell(column: own.column + cell.column - base.column, row: own.row + cell.row - base.row) }
+            func far(_ c: Cell) -> Int { (c.column - want.column) * (c.column - want.column) + (c.row - want.row) * (c.row - want.row) }
+            guard let free = all.filter({ !used.contains($0) }).min(by: { far($0) < far($1) }) else { continue }
+            used.insert(free)
+            pages[current].items[i].cell = free
+        }
     }
 
     /// 開いているページの物を、渡した順に右上から並べる。順に入っていない物（外したディスクなど）は、空いた所へ

@@ -10,7 +10,7 @@ internal sealed class DesktopFolder
 
     /// <summary>自分のデスクトップと、全員に共通のデスクトップ。Windows は2つを重ねて表示している。</summary>
     // OneDrive などで場所が変わることがあるので、毎回調べる
-    private static string Mine => Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    public static string Mine => Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     private readonly string _common = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
     private readonly bool _isTest = Environment.GetEnvironmentVariable("DESKTOPPAGER_FOLDER") is not null;
     private readonly List<FileSystemWatcher> _watchers = [];

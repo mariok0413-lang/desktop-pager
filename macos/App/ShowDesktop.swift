@@ -23,6 +23,8 @@ final class ShowDesktop {
     private var cover: CGWindowID?
     private var sawCover = false
     private var isRevealed = false
+    /// Mac の機能を引き取ろうとした回数と、その時刻
+    private var tries = (count: 0, last: Date.distantPast)
 
     init(isShowing: @escaping () -> Bool, isActive: @escaping () -> Bool) {
         self.isShowing = isShowing
@@ -32,8 +34,8 @@ final class ShowDesktop {
             if let m = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { event in MainActor.assumeIsolated { work(event) } }) { monitors.append(m) }
         }
         follow()
-        let check = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
-        check.tolerance = 0.05
+        let check = Timer(timeInterval: 0.08, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.watch() } }
+        check.tolerance = 0.02
         RunLoop.main.add(check, forMode: .common)
         timer = check
     }
@@ -106,6 +108,16 @@ final class ShowDesktop {
         toggle()
     }
 
+    /// 自前の画面の、何もない所がクリックされた
+    func click() { if isActive() { toggle() } }
+
+    /// 最初のページ（本物のデスクトップ）へ替わった。デスクトップを出している途中なら、続きは Mac の機能に任せる
+    func handBack(isPaging: Bool) {
+        guard isOut else { return }
+        showAll(raises: false)
+        if isPaging { Task { try? await Task.sleep(for: .milliseconds(450)); System.showDesktop() } }
+    }
+
     func toggle() {
         // 壁紙をクリックすると Finder が前に出て、隠した Finder のウィンドウだけ先に戻ることがある。それは「まだ出ている物」に数えない
         let others = Self.apps().filter { $0.bundleIdentifier != Self.finder || !hidden.contains($0) }
@@ -176,15 +188,24 @@ final class ShowDesktop {
 
     // MARK: Mac の機能で出た時
 
-    /// 本物のアイコンを隠している間は、Mac がその手前に1枚の覆いを置く。それが消えたら、本物が出ている
+    /// キーやトラックパッド、ホットコーナーで「デスクトップを表示」にすると、隠してある本物のアイコンまで出てくる。
+    /// その時は Mac の方をすぐに閉じ、自前のアイコンを見せたまま、同じ動きを代わりに行う。
+    /// 普段は、Mac が本物のアイコンの手前に1枚の覆いを置いている。それがある間は、何も調べなくてよい
     private func watch() {
-        guard isShowing() else { (cover, sawCover) = (nil, false); return set(false) }
-        if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { return set(false) }
+        guard isShowing() else { (cover, sawCover, tries.count) = (nil, false, 0); return set(false) }
+        if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { tries.count = 0; return set(false) }
         let windows = Self.windows()
         cover = windows.first { $0.owner == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }?.id
         if cover != nil { sawCover = true }
-        // ミッションコントロールの間も覆いは消えるが、本物は出ない
-        set(cover == nil && sawCover && !Self.isMission(windows))
+        // この目印は「デスクトップを表示」の間だけ出る（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
+        let isSystem = windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !Self.isMission(windows)
+        guard cover == nil, isSystem else { return set(cover == nil && sawCover && !Self.isMission(windows) && windows.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }) }
+        guard Date.now.timeIntervalSince(tries.last) > 0.8 else { return }
+        // 指の動きの途中で断られることがあるので、3回まで頼み、それでもだめなら本物の方に譲る
+        guard tries.count < 3 else { return set(true) }
+        if tries.count == 0 { toggle() }
+        tries = (tries.count + 1, .now)
+        System.showDesktop()
     }
 
     private func set(_ on: Bool) {
@@ -192,4 +213,11 @@ final class ShowDesktop {
         isRevealed = on
         onReveal(on)
     }
+}
+
+/// Mac の「デスクトップを表示」を出す・閉じる。キーの F11 と同じ
+private enum System {
+    private typealias Send = @convention(c) (CFString, Int32) -> Int32
+    private static let send = dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification").map { unsafeBitCast($0, to: Send.self) }
+    static func showDesktop() { _ = send?("com.apple.showdesktop.awake" as CFString, 0) }
 }

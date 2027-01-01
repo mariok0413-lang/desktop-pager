@@ -158,7 +158,7 @@ internal sealed class Edge
     {
         _view.Refresh();
         var drags = _model.Dragging is not null;
-        ShowArrows((IsOpen || drags) && _model.IsShowing);
+        ShowArrows((IsOpen || drags) && _model.IsPaging);
         ShowStrip(drags);
         foreach (var (step, _, face) in _arrows)
         {

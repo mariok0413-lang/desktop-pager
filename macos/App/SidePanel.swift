@@ -35,7 +35,7 @@ final class SidePanel {
 
     /// アイコンを持っている間は、パネルを開いていなくても、上の一覧と両端の矢印を出す
     private func followDrag() {
-        let isDragging = withObservationTracking { model.dragging != nil } onChange: { [weak self] in
+        let isDragging = withObservationTracking { !model.dragging.isEmpty } onChange: { [weak self] in
             Task { @MainActor in self?.followDrag() }
         }
         guard isDragging, let screen = NSScreen.screens.first else { return tidy() }
@@ -57,8 +57,8 @@ final class SidePanel {
     private func tidy() {
         Task {
             try? await Task.sleep(for: .milliseconds(420))
-            if model.dragging == nil { strip?.orderOut(nil) }
-            if model.dragging == nil, !isOpen { arrows.forEach { $0.orderOut(nil) } }
+            if model.dragging.isEmpty { strip?.orderOut(nil) }
+            if model.dragging.isEmpty, !isOpen { arrows.forEach { $0.orderOut(nil) } }
             if !isOpen { panel?.orderOut(nil); page = nil }
         }
     }

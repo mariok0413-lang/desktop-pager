@@ -1,0 +1,167 @@
+import AppKit
+
+/// ファイルへの操作。Finder と同じように、直前の操作を ⌘Z で取り消せる。
+@MainActor
+enum FileWork {
+    private static var undos: [() throws -> Void] = []
+    private static let fm = FileManager.default
+
+    static func label(_ url: URL) -> String { fm.displayName(atPath: url.path(percentEncoded: false)) }
+    private static func subject(_ urls: [URL]) -> String { urls.count == 1 ? "「\(label(urls[0]))」" : "\(urls.count)項目" }
+    private static func remember(_ work: @escaping () throws -> Void) { undos.append(work); if undos.count > 50 { undos.removeFirst() } }
+
+    static func undo() {
+        guard let work = undos.popLast() else { return NSSound.beep() }
+        attempt("取り消せませんでした", work)
+    }
+
+    /// 上書きしないで元の場所へ戻す
+    private static func moveBack(_ pairs: [(from: URL, to: URL)]) { remember { for p in pairs { try fm.moveItem(at: p.from, to: p.to) } } }
+    /// 作った物を片付ける
+    private static func removeLater(_ made: [URL]) { remember { NSWorkspace.shared.recycle(made.filter { (try? $0.checkResourceIsReachable()) == true }) } }
+
+    static func trash(_ urls: [URL]) {
+        NSWorkspace.shared.recycle(urls) { moved, error in
+            Task { @MainActor in
+                if !moved.isEmpty { moveBack(moved.map { ($0.value, $0.key) }) }
+                if let error { show(error, "\(subject(urls))をゴミ箱に入れられませんでした") }
+            }
+        }
+    }
+
+    static func duplicate(_ urls: [URL]) {
+        NSWorkspace.shared.duplicate(urls) { made, error in
+            Task { @MainActor in
+                if !made.isEmpty { removeLater(Array(made.values)) }
+                if let error { show(error, "\(subject(urls))を複製できませんでした") }
+            }
+        }
+    }
+
+    static func aliases(_ urls: [URL]) {
+        attempt("エイリアスを作成できませんでした") {
+            for url in urls {
+                let data = try url.bookmarkData(options: .suitableForBookmarkFile, includingResourceValuesForKeys: nil, relativeTo: nil)
+                let to = free(url.lastPathComponent + "のエイリアス", "", in: url.deletingLastPathComponent())
+                try URL.writeBookmarkData(data, to: to)
+                removeLater([to])
+            }
+        }
+    }
+
+    static func eject(_ url: URL) { attempt("「\(label(url))」を取り出せませんでした") { try NSWorkspace.shared.unmountAndEjectDevice(at: url) } }
+
+    static func copyNames(_ urls: [URL]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls as [NSURL])
+    }
+
+    static var copied: [URL] { NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
+    static func paste(into folder: URL, moves: Bool) { if copied.isEmpty { NSSound.beep() } else { bring(copied, into: folder, moves: moves) } }
+
+    static func info(_ urls: [URL]) {
+        let board = NSPasteboard(name: .init("DesktopPager.info"))
+        board.clearContents()
+        board.writeObjects(urls as [NSURL])
+        if !NSPerformService("Finder/Show Info", board) { NSSound.beep() }
+    }
+
+    static func newFolder(in folder: URL, _ done: (URL) -> Void) {
+        attempt("新規フォルダを作成できませんでした") {
+            let made = free("名称未設定フォルダ", "", in: folder)
+            try fm.createDirectory(at: made, withIntermediateDirectories: false)
+            removeLater([made])
+            done(made)
+        }
+    }
+
+    /// 変えられた時は、新しい場所を返す
+    @discardableResult
+    static func rename(_ url: URL, to text: String) -> URL? {
+        let new = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 「/」は Finder での見え方と、保存される時の文字が違う
+        let to = url.deletingLastPathComponent().appending(path: new.replacing("/", with: ":"))
+        guard !new.isEmpty, to.lastPathComponent != url.lastPathComponent else { return nil }
+        do {
+            // 先頭の「.」は、見えなくなるので使わせない
+            guard !new.hasPrefix(".") else { throw CocoaError(.fileWriteInvalidFileName) }
+            try fm.moveItem(at: url, to: to)
+            moveBack([(to, url)])
+            return to
+        } catch {
+            show(error, "名前を変更できませんでした")
+            return nil
+        }
+    }
+
+    /// 別の場所へ移す・写す。同じ名前の物があれば、上書きせずに番号を付ける
+    static func bring(_ files: [URL], into folder: URL, moves: Bool) {
+        Task {
+            var done: [(from: URL, to: URL)] = []
+            for file in files {
+                let here = file.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL
+                if moves, here { continue }
+                let isFolder = file.hasDirectoryPath, ext = isFolder ? "" : file.pathExtension, stem = ext.isEmpty ? file.lastPathComponent : file.deletingPathExtension().lastPathComponent
+                let to = free(here ? stem + "のコピー" : stem, ext.isEmpty ? "" : "." + ext, in: folder)
+                // 大きなファイルでも画面が止まらないように、別の所で写す
+                let failure = await Task.detached { () -> String? in do { moves ? try FileManager.default.moveItem(at: file, to: to) : try FileManager.default.copyItem(at: file, to: to); return nil } catch { return error.localizedDescription } }.value
+                if let failure { show(CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: failure]), "「\(file.lastPathComponent)」を\(moves ? "移動" : "コピー")できませんでした"); break }
+                done.append((to, file))
+            }
+            guard !done.isEmpty else { return }
+            if moves { moveBack(done) } else { removeLater(done.map(\.from)) }
+        }
+    }
+
+    static func compress(_ urls: [URL]) {
+        guard let first = urls.first else { return }
+        let folder = first.deletingLastPathComponent(), to = free(urls.count == 1 ? first.lastPathComponent : "アーカイブ", ".zip", in: folder), title = "\(subject(urls))を圧縮できませんでした"
+        let work = Process()
+        if urls.count == 1 {
+            work.executableURL = URL(filePath: "/usr/bin/ditto")
+            work.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", first.path(percentEncoded: false), to.path(percentEncoded: false)]
+        } else {
+            work.executableURL = URL(filePath: "/usr/bin/zip")
+            work.currentDirectoryURL = folder
+            work.arguments = ["-r", "-q", "-y", to.lastPathComponent, "--"] + urls.map { "./" + $0.lastPathComponent }
+        }
+        work.terminationHandler = { p in
+            let isDone = p.terminationStatus == 0
+            if !isDone { try? FileManager.default.removeItem(at: to) } // 途中までの物を残さない
+            Task { @MainActor in if isDone { removeLater([to]) } else { show(nil, title) } }
+        }
+        attempt(title) { try work.run() }
+    }
+
+    /// 全部に付いているタグだけを「付いている」とみなし、押すと付け外しする
+    static func hasTag(_ tag: String, _ urls: [URL]) -> Bool { urls.allSatisfy { tags($0).contains(tag) } }
+    static func tags(_ url: URL) -> [String] { var url = url; url.removeAllCachedResourceValues(); return (try? url.resourceValues(forKeys: [.tagNamesKey]))?.tagNames ?? [] }
+    static func toggleTag(_ tag: String, _ urls: [URL]) {
+        let adds = !hasTag(tag, urls)
+        attempt("タグを変更できませんでした") {
+            for url in urls {
+                let rest = tags(url).filter { $0 != tag }
+                try (url as NSURL).setResourceValue(adds ? rest + [tag] : rest, forKey: .tagNamesKey)
+            }
+        }
+    }
+
+    /// 同じ名前の物があれば「名前 2」のように番号を付ける
+    static func free(_ name: String, _ ext: String, in folder: URL) -> URL {
+        for n in 1... {
+            let u = folder.appending(path: (n == 1 ? name : "\(name) \(n)") + ext)
+            if (try? u.checkResourceIsReachable()) != true { return u }
+        }
+        return folder
+    }
+
+    private static func attempt(_ title: String, _ work: () throws -> Void) { do { try work() } catch { show(error, title) } }
+
+    private static func show(_ error: Error?, _ title: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = error?.localizedDescription ?? ""
+        NSApp.activate()
+        alert.runModal()
+    }
+}

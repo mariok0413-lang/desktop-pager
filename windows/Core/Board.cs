@@ -21,7 +21,8 @@ public sealed class Page
     public List<Item> Items { get; set; } = [];
 }
 
-/// <summary>アイコンの分け方。覚えておくのは「どのページに見せるか」だけで、ファイルそのものは動かさない。</summary>
+/// <summary>アイコンの分け方。最初のページは本物のデスクトップで、すべてのアイコンが見える。ほかのページに入れたものだけを、そのページに覚える。
+/// 最初のページの Items は「どのページにも入れていないもの」。覚えておくのは「どのページに見せるか」だけで、ファイルそのものは動かさない。</summary>
 public sealed class Board
 {
     public const int Colors = 6, NameLimit = 20;
@@ -69,29 +70,30 @@ public sealed class Board
         return letters.LengthInTextElements > NameLimit ? letters.SubstringByTextElements(0, NameLimit) : name;
     }
 
-    /// <summary>中身は隣のページへ移す。最後の1つは消せない。</summary>
+    /// <summary>中身は最初のページに戻す。最初のページは消せない。</summary>
     public void RemovePage(Guid id)
     {
         var n = Pages.FindIndex(p => p.Id == id);
-        if (Pages.Count < 2 || n < 0) return;
-        Page shown = Page, gone = Pages[n], neighbor = Pages[n == 0 ? 1 : n - 1];
+        if (n < 1) return;
+        Page shown = Page, gone = Pages[n], neighbor = Pages[n - 1];
         Pages.RemoveAt(n);
-        neighbor.Items.AddRange(gone.Items.Select(i => i with { Cell = null }));
+        Pages[0].Items.AddRange(gone.Items.Select(i => i with { Cell = null }));
         Current = Pages.IndexOf(shown == gone ? neighbor : shown);
     }
 
+    /// <summary>最初のページは、いつも一番上。</summary>
     public void MovePage(Guid id, int place)
     {
-        if (Pages.Find(p => p.Id == id) is not { } page) return;
+        if (Pages.Find(p => p.Id == id) is not { } page || page == Pages[0]) return;
         var shown = Page;
         Pages.Remove(page);
-        Pages.Insert(Math.Clamp(place, 0, Pages.Count), page);
+        Pages.Insert(Math.Clamp(place, 1, Pages.Count), page);
         Current = Pages.IndexOf(shown);
     }
 
     // アイコン
 
-    /// <summary>今あるファイルに合わせる。新しいものは開いているページへ、いっぱいなら空きのあるページへ、どこもいっぱいなら新しいページへ入れる。</summary>
+    /// <summary>今あるファイルに合わせる。新しいものは開いているページへ、いっぱいなら最初のページへ入れる。</summary>
     public void Sync(IReadOnlyList<DesktopFile> files, int capacity)
     {
         capacity = Math.Max(capacity, 1);
@@ -112,15 +114,7 @@ public sealed class Board
             else if (!item.IsSpecial) page.Items.RemoveAt(i);
         }
         foreach (var f in files)
-            if (left.Remove(f.Name)) RoomyPage(capacity).Items.Add(new(f.Name, f.Number));
-    }
-
-    private Page RoomyPage(int capacity)
-    {
-        if (Page.Items.Count < capacity) return Page;
-        if (Pages.Find(p => p.Items.Count < capacity) is { } roomy) return roomy;
-        Pages.Add(new() { Name = $"ページ {Pages.Count + 1}", Color = Pages.Count % Colors });
-        return Pages[^1];
+            if (left.Remove(f.Name)) (Current > 0 && Page.Items.Count >= capacity ? Pages[0] : Page).Items.Add(new(f.Name, f.Number));
     }
 
     public void Move(string name, Guid id)
@@ -147,6 +141,30 @@ public sealed class Board
         var other = items.FindIndex(i => i.Cell == cell && i.Name != name);
         if (other >= 0) items[other] = items[other] with { Cell = old ?? items[mine].Cell };
         items[mine] = items[mine] with { Cell = cell };
+    }
+
+    /// <summary>まとめて持ったものを、並びの形を保ったまま置く。先頭は、つかんでいたもの。先に別のものがある所は避けて、近くの空きに入れる。</summary>
+    public void Put(IReadOnlyList<string> names, Cell cell, Grid grid)
+    {
+        if (names.Count == 0) return;
+        var lead = names[0];
+        if (names.Count == 1) { Put(lead, cell, grid); return; }
+        var old = grid.Places(Page.Items);
+        foreach (var name in names) Move(name, Page.Id);
+        var items = Page.Items;
+        for (var i = 0; i < items.Count; i++) items[i] = items[i] with { Cell = !names.Contains(items[i].Name) && old.TryGetValue(items[i].Name, out var c) ? c : null };
+        var used = items.Where(i => i.Cell is not null).Select(i => i.Cell!.Value).ToHashSet();
+        foreach (var name in names)
+        {
+            var i = items.FindIndex(x => x.Name == name);
+            if (i < 0) continue;
+            var want = old.TryGetValue(name, out var own) && old.TryGetValue(lead, out var origin) ? new Cell(own.Column + cell.Column - origin.Column, own.Row + cell.Row - origin.Row) : cell;
+            var free = Enumerable.Range(0, grid.Capacity).Select(n => new Cell(n / grid.Rows, n % grid.Rows)).Where(c => !used.Contains(c)).ToList();
+            if (free.Count == 0) break;
+            var best = free.MinBy(c => (c.Column - want.Column) * (c.Column - want.Column) + (c.Row - want.Row) * (c.Row - want.Row));
+            used.Add(best);
+            items[i] = items[i] with { Cell = best };
+        }
     }
 
     /// <summary>場所の決まっていないものに、空いているマスを割り当てる。</summary>

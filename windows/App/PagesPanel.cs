@@ -195,6 +195,13 @@ internal sealed class PagesPanel : Border
                 if (place != _index) _model.MovePage(_id, place);
             };
             grip.PointerCaptureLost += (_, _) => { _grab = null; Opacity = 1; };
+            // 最初のページは本物のデスクトップなので、いつも一番上
+            if (_model.Board.Pages[0].Id == id)
+            {
+                grip = new Border { Width = 30, Height = 30, Background = Brushes.Transparent, Child = Look.Mark(Look.House, 1.5, "SecondaryBrush") };
+                ToolTip.SetTip(grip, "元のデスクトップ。すべてのアイコンを表示します");
+                AutomationProperties.SetName(grip, "元のデスクトップ");
+            }
             var row = new DockPanel { LastChildFill = true, Margin = new(0, 0, 4, 0) };
             DockPanel.SetDock(grip, Dock.Right);
             DockPanel.SetDock(edit, Dock.Right);
@@ -209,7 +216,7 @@ internal sealed class PagesPanel : Border
             _index = index;
             Height = edits ? EditorHeight : RowHeight;
             if (_name.Text != page.Name) { _name.Text = page.Name; AutomationProperties.SetName(_open, page.Name); }
-            _count.Text = $"{_model.Items(page).Count}個";
+            _count.Text = $"{_model.CountOf(page)}個";
             var c = Look.Tone(page.Color);
             _back.Fill = new SolidColorBrush(Color.FromRgb((byte)(c.R * 0.8), (byte)(c.G * 0.8), (byte)(c.B * 0.8)));
             _front.Fill = new SolidColorBrush(c);
@@ -261,10 +268,10 @@ internal sealed class PagesPanel : Border
             var buttons = new DockPanel { LastChildFill = false };
             var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Make("保存", Save, "accent"), Make("キャンセル", () => _model.Edit(null)) } };
             buttons.Children.Add(left);
-            if (_model.Board.Pages.Count > 1)
+            if (_model.Board.Pages[0].Id != _id)
             {
                 var remove = Make("削除", () => _model.RemovePage(_id));
-                ToolTip.SetTip(remove, "中のアイコンは、隣のページへ移動します");
+                ToolTip.SetTip(remove, "中のアイコンは、最初のページに戻ります");
                 DockPanel.SetDock(remove, Dock.Right);
                 buttons.Children.Add(remove);
             }

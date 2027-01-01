@@ -12,8 +12,8 @@ final class PagerModel {
     private(set) var saveFailed = false
     /// 名前と色を編集中のページ
     var editing: UUID?
-    /// 今ドラッグしているアイコン
-    var dragging: String?
+    /// 今ドラッグしているアイコン。先頭が、つかんでいる物
+    var dragging: [String] = []
     /// デスクトップにも切り替えバーを出すか。Mac はメニューバーから切り替えられるので、最初は出さない
     var showsBar = UserDefaults.standard.bool(forKey: "showsBar") { didSet { UserDefaults.standard.set(showsBar, forKey: "showsBar") } }
     /// 画面の大きさから決まる並べ方
@@ -35,8 +35,12 @@ final class PagerModel {
         do { board = try store.load() } catch { (board, canSave, saveFailed) = (Board(), false, true) }
     }
 
-    /// ページ分けをして、デスクトップに自前のアイコンを出している間
-    var isShowing: Bool { access == .ready && board.isOn }
+    /// ページ分けをしている間
+    var isPaging: Bool { access == .ready && board.isOn }
+    /// 自前のアイコンを出している間。最初のページでは、本物のデスクトップをそのまま見せる
+    var isShowing: Bool { isPaging && board.current > 0 }
+    /// 最初のページには、ほかのページに入れた物も見える
+    func count(of page: Page) -> Int { page.id == board.pages[0].id ? entries.count : items(of: page).count }
     func items(of page: Page) -> [Item] { page.items.filter { entries[$0.name] != nil } }
     func grid(for page: Page) -> Grid { Grid(size: area, count: items(of: page).count) }
 
@@ -134,17 +138,19 @@ final class PagerModel {
     }
 
     func movePage(_ id: UUID, to place: Int) { change { $0.movePage(id, to: place) } }
-    func move(_ name: String, to id: UUID) { change { $0.move(name, to: id) } }
+    func move(_ names: [String], to id: UUID) { change { for name in names { $0.move(name, to: id) } } }
 
     /// ページや矢印の上に落とした。その場でドラッグを終わりにして、「重ねて待つとページが開く」が後から動かないようにする
-    func drop(_ name: String, to id: UUID) {
-        dragging = nil
-        move(name, to: id)
+    func drop(to id: UUID) {
+        let names = dragging
+        dragging = []
+        move(names, to: id)
     }
 
-    func put(_ name: String, at cell: Cell) {
+    func put(_ names: [String], at cell: Cell) {
+        guard let lead = names.first else { return }
         let grid = grid(for: board.page)
-        change { $0.put(name, at: cell, grid: grid) }
+        change { $0.put(names, lead: lead, at: cell, grid: grid) }
     }
 
     enum Order: String, CaseIterable { case name = "名前", kind = "種類", changed = "変更日", created = "作成日", size = "サイズ" }
@@ -170,25 +176,25 @@ final class PagerModel {
     }
 
     /// 壁紙のメニューで作ったフォルダを、右クリックした所へ置く。先に別の物があれば、空いている所のままにする
-    func placeNew(_ url: URL, at cell: Cell) {
+    func placeNew(_ url: URL, at cell: Cell?, then: @escaping @MainActor (String) -> Void = { _ in }) {
         Task {
             await reload()
             let name = url.lastPathComponent
             guard let item = board.page.items.first(where: { $0.name == name || $0.number != nil && $0.number == (try? url.resourceValues(forKeys: [.fileIdentifierKey]))?.fileIdentifier }) else { return }
-            guard !grid(for: board.page).places(of: items(of: board.page)).values.contains(cell) else { return }
-            put(item.name, at: cell)
+            defer { then(item.name) }
+            guard let cell, !grid(for: board.page).places(of: items(of: board.page)).values.contains(cell) else { return }
+            put([item.name], at: cell)
         }
     }
 
     func url(_ name: String) -> URL? { entries[name]?.url }
 
-    func open(_ name: String) {
-        guard let url = entries[name]?.url else { return }
-        NSWorkspace.shared.open(url)
+    /// ドラッグされてきた物のうち、デスクトップにある物の名前
+    func names(in board: NSPasteboard) -> [String] {
+        let urls = Set((board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).map { $0.standardizedFileURL.path(percentEncoded: false) })
+        return urls.isEmpty ? [] : entries.filter { urls.contains($0.value.url.standardizedFileURL.path(percentEncoded: false)) }.map(\.key).sorted()
     }
 
-    func reveal(_ name: String) {
-        guard let url = entries[name]?.url else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
-    }
+    func open(_ names: [String]) { names.compactMap(url).forEach { NSWorkspace.shared.open($0) } }
+
 }

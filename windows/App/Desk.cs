@@ -11,7 +11,7 @@ namespace DesktopPager;
 
 /// <summary>壁紙のすぐ上に置く、アイコンの画面。アイコンとバーのある所だけを窓の形にして、
 /// 何もない所のクリックは、後ろの本物のデスクトップへそのまま届くようにする。</summary>
-internal sealed class Desk
+internal sealed partial class Desk
 {
     private const double Side = 52, Top = 6, BarHeight = 38;
     private readonly PagerModel _model;
@@ -34,7 +34,9 @@ internal sealed class Desk
     private int _shownIndex;
     private string _shape = "";
     private (double X, double Y)? _barGrab;
-    private string? _selected;
+    private HashSet<string> _selected = [];
+    private readonly Border _band = new() { Background = Brush.Parse("#28FFFFFF"), BorderBrush = Brush.Parse("#B3FFFFFF"), BorderThickness = new(1), IsHitTestVisible = false, IsVisible = false };
+    private DispatcherTimer? _bandTimer;
 
     public Desk(PagerModel model, Edge edge)
     {
@@ -42,12 +44,15 @@ internal sealed class Desk
         _bar = new(model, edge.Toggle, DragBar, ShowBarMenu);
         _barLayer.Children.Add(_bar);
         _root.Children.Add(_barLayer);
+        _root.Children.Add(new Canvas { Children = { _band }, IsHitTestVisible = false });
         _bar.SizeChanged += (_, _) => PlaceBar();
         _settle = new(TimeSpan.FromMilliseconds(480), DispatcherPriority.Normal, (_, _) => { _settle!.Stop(); Cut(); });
         _settle.Stop();
+        WatchKeys();
         Build();
         model.Changed += Refresh;
         edge.Changed += PlaceBar;
+        Native.WatchDesktop(p => Dispatcher.UIThread.Post(() => Pressed(p)));
     }
 
     private void Build()
@@ -94,9 +99,17 @@ internal sealed class Desk
         Native.SetWindowPos(_handle, Native.Bottom, 0, 0, 0, 0, Native.Stay);
         _drop = new(_handle, _model, p =>
         {
+            // 最初のページは本物のデスクトップ。落とすと、最初のページへ戻す
+            if (!_model.IsShowing) return new("デスクトップ", () => _model.Move(_model.Dragging!, _model.Board.Pages[0].Id));
             var at = _root.PointToClient(p) - _area.Position;
             return new("デスクトップ", () => _model.Put(_model.Dragging!, _model.GridFor(_model.Board.Page).At(at.X, at.Y)));
-        });
+        }, (p, copies) =>
+        {
+            // アイコンの上ならその中へ、Ctrl を押しながらや、ほかのアプリから来たものはデスクトップへ
+            if (!_model.IsShowing) return null;
+            var name = _shown is { } id && _pages.TryGetValue(id, out var view) ? view.Under(_root.PointToClient(p)) : null;
+            return new(name is not null && _model.Dragging?.Contains(name) != true ? _model.Entries.GetValueOrDefault(name)?.Path : null, copies || _model.Dragging is null ? DesktopFolder.Mine : null);
+        }, path => { foreach (var v in _pages.Values) v.Aim(path is null ? null : _model.Entries.FirstOrDefault(e => e.Value.Path == path).Key); });
         _shape = "";
     }
 
@@ -113,7 +126,7 @@ internal sealed class Desk
     public void Keep()
     {
         var progman = Native.FindWindow("Progman", null);
-        if (!_model.IsShowing || _window is not { } old || progman == 0) return;
+        if (!_model.IsPaging || _window is not { } old || progman == 0) return;
         if (!_isClosed && old.IsVisible && progman == _progman && Native.IsWindow(_handle))
         {
             if (!Equals(_fitted, Room())) Fit(); // タスクバーを動かした時や、自動で隠す設定を変えた時
@@ -129,12 +142,14 @@ internal sealed class Desk
 
     private void Refresh()
     {
-        if (!_model.IsShowing) { Hide(); return; }
+        if (!_model.IsPaging) { Hide(); return; }
         Show();
         var (board, page) = (_model.Board, _model.Board.Page);
         foreach (var id in _pages.Keys.Where(k => board.Pages.All(p => p.Id != k)).ToList()) { _root.Children.Remove(_pages[id]); _pages.Remove(id); }
         if (!_pages.TryGetValue(page.Id, out var view)) _pages[page.Id] = view = new PageView(this);
-        view.Fill(page, _shown == page.Id);
+        if (!_model.IsShowing || _shown != page.Id) _selected = [];
+        // 最初のページは本物のデスクトップなので、ここには何も並べない
+        view.Fill(_model.IsShowing ? page : new(), _shown == page.Id);
         view.Select(_selected);
         _bar.Refresh();
         _bar.IsVisible = _model.ShowsBar;
@@ -178,7 +193,7 @@ internal sealed class Desk
     private void Shape()
     {
         if (_window is not { IsVisible: true }) return;
-        var isWhole = _model.Dragging is not null || _barGrab is not null;
+        var isWhole = _model.Dragging is not null && (_model.IsShowing || !_model.IsExplorerDrag) || _barGrab is not null || _band.IsVisible;
         var shape = isWhole ? "全体" : _shown + string.Join(";", Solid());
         if (shape == _shape) return;
         _shape = shape;
@@ -244,13 +259,15 @@ internal sealed class Desk
 
     private void ShowMenu(string name)
     {
-        if (!_model.Entries.TryGetValue(name, out var entry)) return;
+        string[] names = [name, .. _selected.Where(n => n != name)];
+        var entries = names.Where(_model.Entries.ContainsKey).Select(n => _model.Entries[n]).ToList();
+        if (entries.Count == 0) return;
         var own = new List<Native.MenuItem>();
-        if (!name.StartsWith("::")) own.Add(new("エクスプローラーで表示", () => DesktopFolder.Reveal(entry)));
-        var others = _model.Board.Pages.Where(p => p != _model.Board.Page).Select(p => new Native.MenuItem(p.Name, () => _model.Move(name, p.Id))).ToList();
+        if (entries.Count == 1 && !name.StartsWith("::")) own.Add(new("エクスプローラーで表示", () => DesktopFolder.Reveal(entries[0])));
+        var others = _model.Board.Pages.Where(p => p != _model.Board.Page).Select(p => new Native.MenuItem(p.Name, () => _model.Move(names, p.Id))).ToList();
         if (others.Count > 0) own.Add(new("ページに移動", Children: others));
         Focus();
-        if (!ShellMenu.Show(_edge.IsOpen ? _edge.Window : _focus, entry, [new(null), .. own])) Pop([new("開く", () => DesktopFolder.Open(entry)), .. own]);
+        if (!ShellMenu.Show(_edge.IsOpen ? _edge.Window : _focus, entries, [new(null), .. own])) Pop([new("開く", () => entries.ForEach(DesktopFolder.Open)), .. own]);
     }
 
     /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>
@@ -267,12 +284,74 @@ internal sealed class Desk
         Native.SetForegroundWindow(_focus.Handle());
     }
 
-    private void Select(string? name) { _selected = name; foreach (var p in _pages.Values) p.Select(name); }
+    private void Select(IEnumerable<string> names) { _selected = [.. names]; foreach (var p in _pages.Values) p.Select(_selected); }
+
+    // 囲んで選ぶ
+
+    /// <summary>何もない所（＝後ろの本物のデスクトップ）で左ボタンが押された。</summary>
+    private void Pressed(NativePoint from)
+    {
+        if (!_model.IsPaging || _model.Dragging is not null || _window is not { IsVisible: true }) return;
+        if (_model.IsShowing) Band(new(from.X, from.Y)); else _ = FollowExplorer(from);
+    }
+
+    private void Band(PixelPoint from)
+    {
+        HashSet<string> kept = Native.IsAdding ? [.. _selected] : [];
+        Select(kept);
+        var start = _root.PointToClient(from);
+        _bandTimer?.Stop();
+        _bandTimer = new(TimeSpan.FromMilliseconds(12), DispatcherPriority.Input, (_, _) =>
+        {
+            Native.GetCursorPos(out var at);
+            if (!Native.IsHeld || !_model.IsShowing)
+            {
+                _bandTimer!.Stop();
+                if (_band.IsVisible) { _band.IsVisible = false; Shape(); }
+                // エクスプローラーに入力が残っていると、隠れている本物のアイコンがキー操作の相手になってしまう
+                if (_model.IsShowing) Focus();
+                return;
+            }
+            var p = _root.PointToClient(new PixelPoint(at.X, at.Y));
+            if (!_band.IsVisible && Point.Distance(start, p) < 5) return;
+            var box = new Rect(start, p).Normalize();
+            (_band.Width, _band.Height) = (box.Width, box.Height);
+            Canvas.SetLeft(_band, box.X);
+            Canvas.SetTop(_band, box.Y);
+            if (!_band.IsVisible) { _band.IsVisible = true; Shape(); }
+            var inside = _shown is { } id && _pages.TryGetValue(id, out var view) ? view.Inside(box) : [];
+            var next = new HashSet<string>(kept);
+            next.SymmetricExceptWith(inside);
+            if (!next.SetEquals(_selected)) Select(next);
+        });
+        _bandTimer.Start();
+    }
+
+    /// <summary>最初のページでは、エクスプローラーのアイコンをドラッグする。その間も上の一覧を出して、ほかのページへ移せるようにする。</summary>
+    private async Task FollowExplorer(NativePoint from)
+    {
+        await Task.Delay(50); // 押されたアイコンを、エクスプローラーが選ぶまで待つ
+        var paths = await Worker.Shell.Run(RealIcons.Selected) ?? [];
+        var names = _model.Entries.Values.Where(e => paths.Contains(e.Path, StringComparer.OrdinalIgnoreCase)).Select(e => e.File.Name).ToList();
+        if (names.Count == 0) return;
+        for (; ; await Task.Delay(15))
+        {
+            if (!Native.IsHeld || _model.IsShowing || !_model.IsPaging || _model.Dragging is not null) return;
+            Native.GetCursorPos(out var at);
+            if (Math.Abs(at.X - from.X) + Math.Abs(at.Y - from.Y) > 8) break;
+        }
+        _model.SetDragging(names, isExplorer: true);
+        while (Native.IsHeld) await Task.Delay(30);
+        await Task.Delay(300); // 落とした先の処理が終わってから片付ける
+        if (_model.IsExplorerDrag) _model.SetDragging(null);
+    }
 
     /// <summary>1ページ分のアイコン。</summary>
     private sealed class PageView(Desk desk) : Canvas
     {
         private readonly Dictionary<string, IconView> _icons = [];
+        public string? Under(Point p) => _icons.Where(i => new Rect(GetLeft(i.Value) + 14, GetTop(i.Value) + 6, Math.Max(i.Value.Width - 22, 1), Math.Max(i.Value.Height - 6, 1)).Contains(p)).Select(i => i.Key).FirstOrDefault();
+        public void Aim(string? name) { foreach (var (n, icon) in _icons) icon.IsTarget = n == name; }
         public List<Rect> Frames { get; } = [];
 
         public void Fill(Page page, bool animated)
@@ -296,17 +375,19 @@ internal sealed class Desk
             }
         }
 
-        public void Select(string? name) { foreach (var (n, icon) in _icons) icon.IsSelected = n == name; }
+        public void Select(IReadOnlySet<string> names) { foreach (var (n, icon) in _icons) icon.IsSelected = names.Contains(n); }
+        public IEnumerable<string> Inside(Rect box) => _icons.Where(i => new Rect(GetLeft(i.Value) + 14, GetTop(i.Value) + 6, Math.Max(i.Value.Width - 22, 1), Math.Max(i.Value.Height - 6, 1)).Intersects(box)).Select(i => i.Key).ToList();
     }
 
     private sealed class IconView : Border
     {
-        private static readonly IBrush Chosen = Brush.Parse("#47FFFFFF"), Over = Brush.Parse("#24FFFFFF");
+        private static readonly IBrush Chosen = Brush.Parse("#47FFFFFF"), Over = Brush.Parse("#24FFFFFF"), Aimed = Brush.Parse("#8C3D8BE0");
         private readonly Image _picture = new() { Stretch = Stretch.Uniform };
         // 明るい壁紙でも読めるように、少しずつずらした黒い文字を下に重ねる。ぼかしの影は、アイコンの数だけ重くなる
         private readonly TextBlock[] _labels = [Label(-1, 0.5, 0.45), Label(1, 0.5, 0.45), Label(0, 1.5, 0.5), Label(0, 1, 0.6), Label(0, 0, 1)];
         private readonly Panel _words = new();
-        private bool _isSelected, _isHovered;
+        private bool _isSelected, _isHovered, _isTarget, _wasOnly;
+        private DispatcherTimer? _renaming;
         private Point? _start;
 
         private static TextBlock Label(double x, double y, double opacity) => new()
@@ -326,24 +407,48 @@ internal sealed class Desk
             PointerExited += (_, _) => { _isHovered = false; Paint(); };
             PointerPressed += (_, e) =>
             {
-                desk.Select(name);
+                _renaming?.Stop();
+                _wasOnly = desk._selected.SetEquals([name]) && Native.IsMine(Native.GetForegroundWindow()) && !Native.IsAdding;
+                desk._anchor = name;
+                var isLeft = e.GetCurrentPoint(this).Properties.IsLeftButtonPressed;
+                if (isLeft && Native.IsAdding) desk.Select(desk._selected.Contains(name) ? desk._selected.Where(n => n != name) : desk._selected.Append(name));
+                else if (!desk._selected.Contains(name)) desk.Select([name]);
                 desk.Focus();
-                if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-                _start = e.GetPosition(this);
-                if (e.ClickCount == 2 && desk._model.Entries.TryGetValue(name, out var entry)) { _start = null; DesktopFolder.Open(entry); }
+                if (!isLeft) return;
+                _start = desk._selected.Contains(name) ? e.GetPosition(this) : null;
+                if (e.ClickCount != 2) return;
+                _start = null;
+                foreach (var n in desk._selected.ToList()) if (desk._model.Entries.TryGetValue(n, out var entry)) DesktopFolder.Open(entry);
             };
             PointerMoved += (_, e) =>
             {
                 if (_start is not { } s || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Point.Distance(s, e.GetPosition(this)) < 5) return;
                 _start = null;
                 e.Pointer.Capture(null);
-                Dispatcher.UIThread.Post(() => IconDrag.Run(desk._handle, desk._model, name));
+                Dispatcher.UIThread.Post(() => IconDrag.Run(desk._handle, desk._model, [name, .. desk._selected.Where(n => n != name)]));
             };
-            PointerReleased += (_, e) => { _start = null; if (e.InitialPressMouseButton == MouseButton.Right) Dispatcher.UIThread.Post(() => desk.ShowMenu(name)); };
+            PointerReleased += (_, e) =>
+            {
+                // まとめて選んだ中の1つを、動かさずにクリックした時は、それだけを選ぶ
+                if (_start is not null && e.InitialPressMouseButton == MouseButton.Left && !Native.IsAdding)
+                {
+                    desk.Select([name]);
+                    // 選んであるものの名前の所を、もう一度ゆっくりクリックすると、名前を変更できる
+                    if (_wasOnly && e.GetPosition(_words).Y > 0)
+                    {
+                        _renaming = new(TimeSpan.FromMilliseconds(600), DispatcherPriority.Normal, (_, _) => { _renaming!.Stop(); if (desk._selected.SetEquals([name]) && desk._model.Dragging is null) desk.Rename(); });
+                        _renaming.Start();
+                    }
+                }
+                _start = null;
+                if (e.InitialPressMouseButton == MouseButton.Right) Dispatcher.UIThread.Post(() => desk.ShowMenu(name));
+            };
         }
 
         public bool IsSelected { set { _isSelected = value; Paint(); } }
-        private void Paint() => Background = _isSelected ? Chosen : _isHovered ? Over : Brushes.Transparent;
+        /// <summary>ドラッグしているものを、中に入れられる。</summary>
+        public bool IsTarget { set { if (_isTarget != value) { _isTarget = value; Paint(); } } }
+        private void Paint() => Background = _isTarget ? Aimed : _isSelected ? Chosen : _isHovered ? Over : Brushes.Transparent;
 
         public void Fill(string label, IImage? picture, Size size, double scale)
         {
