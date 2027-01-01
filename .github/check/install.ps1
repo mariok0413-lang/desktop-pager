@@ -44,6 +44,10 @@ try {
 1..5 | % { 'x' | Set-Content "$([Environment]::GetFolderPath('Desktop'))\見本 $_.txt" }
 Check '最初は本物のアイコンが出ている' ([Real]::Hidden() -eq 0)
 
+# 本物のアイコンを隠すのは、2ページ目を開いている時だけ。2ページ目を開いた所から始まるようにしておく
+New-Item -ItemType Directory -Force $data | Out-Null
+@{ pages = @(@{ id = [guid]::NewGuid(); name = 'デスクトップ'; color = 0; items = @() }, @{ id = [guid]::NewGuid(); name = 'ページ 2'; color = 1; items = @(@{ name = '見本 1.txt' }) }); current = 1; isOn = $true } | ConvertTo-Json -Depth 6 | Set-Content "$data\pages.json"
+
 # 1. 画面のボタンを押す、普通の入れ方
 $p = Start-Process $Setup -PassThru; Start-Sleep 5; Shot '1-install'
 Press $p.Id @('インストール', 'Install'); Start-Sleep 5; Shot '2-done'

@@ -167,6 +167,17 @@ public sealed class Board
         }
     }
 
+    /// <summary>開いているページを、渡した順番に左上から並べる。</summary>
+    public void Arrange(IReadOnlyList<string> names, Grid grid)
+    {
+        for (var i = 0; i < Page.Items.Count; i++)
+        {
+            var n = -1;
+            for (var k = 0; k < names.Count && n < 0; k++) if (names[k] == Page.Items[i].Name) n = k;
+            Page.Items[i] = Page.Items[i] with { Cell = n < 0 ? null : new Cell(n / grid.Rows, n % grid.Rows) };
+        }
+    }
+
     /// <summary>場所の決まっていないものに、空いているマスを割り当てる。</summary>
     public void Settle(Func<int, Grid> grid)
     {

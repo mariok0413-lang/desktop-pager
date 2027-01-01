@@ -17,6 +17,8 @@ internal static class Native
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")] public static extern nint SetFocus(nint h);
+    /// <summary>エクスプローラーと同じ、数字の大きさも見る名前の比べ方。</summary>
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode, EntryPoint = "StrCmpLogicalW")] public static extern int CompareNames(string a, string b);
     [DllImport("user32.dll")] public static extern bool IsWindow(nint h);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
     /// <summary>「アニメーション効果」の設定。</summary>
@@ -213,10 +215,12 @@ internal static class Native
 
     /// <summary>本物のデスクトップの上で左ボタンが押された時に知らせる。クリックはそのままエクスプローラーへ届く。
     /// 画面の仕事が混んでいてもマウスが重くならないように、専用のスレッドで受け取る。</summary>
-    public static void WatchDesktop(Action<NativePoint> pressed)
+    public static void WatchDesktop(Action<NativePoint> pressed, Action<bool> changing)
     {
         nint Proc(int code, nint message, nint data)
         {
+            // 右クリックと、Ctrl を押しながらのホイールは、大きさや並びを変えるかもしれない
+            if (code >= 0 && (message == 0x205 || message == 0x20A && GetAsyncKeyState(0x11) < 0) && IsDesktop(GetAncestor(WindowFromPoint(Marshal.PtrToStructure<NativePoint>(data)), 2))) changing(message == 0x205);
             if (code >= 0 && message == 0x201)
             {
                 var p = Marshal.PtrToStructure<NativePoint>(data);

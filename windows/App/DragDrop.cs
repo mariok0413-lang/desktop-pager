@@ -32,6 +32,7 @@ internal sealed class DropWindow : IDropTarget
     private (string? Path, IDropTarget? Target) _real;
     private readonly HashSet<string> _refuses = [];
     private nint _data;
+    private uint _keys;
 
     public DropWindow(nint window, PagerModel model, Func<PixelPoint, DropSpot?> find, Func<PixelPoint, bool, Receivers?>? receivers = null, Action<string?>? aim = null)
     {
@@ -86,14 +87,15 @@ internal sealed class DropWindow : IDropTarget
         return spot is null ? None : Move;
     }
 
-    public int DragEnter(nint data, uint keys, NativePoint p, ref uint effect) { _data = data; _refuses.Clear(); if (!AskReal(keys, p, ref effect)) effect = Look(p); Helper.DragEnter(_window, data, p, effect); return 0; }
-    public int DragOver(uint keys, NativePoint p, ref uint effect) { if (!AskReal(keys, p, ref effect)) effect = Look(p); Helper.DragOver(p, effect); return 0; }
+    public int DragEnter(nint data, uint keys, NativePoint p, ref uint effect) { (_data, _keys) = (data, keys); _refuses.Clear(); if (!AskReal(keys, p, ref effect)) effect = Look(p); Helper.DragEnter(_window, data, p, effect); return 0; }
+    public int DragOver(uint keys, NativePoint p, ref uint effect) { _keys = keys; if (!AskReal(keys, p, ref effect)) effect = Look(p); Helper.DragOver(p, effect); return 0; }
     public int DragLeave() { Leave(); _model.SetSpot(null); Helper.DragLeave(); return 0; }
 
     public int Drop(nint data, uint keys, NativePoint p, ref uint effect)
     {
         var allowed = effect;
-        if (AskReal(keys, p, ref allowed) && _real.Target is { } real)
+        // 落とした時はもうボタンが離れているので、直前の押し方のまま聞く。離れたものを伝えると、右ボタンのドラッグと間違われて、確認のメニューが出る
+        if (AskReal(_keys, p, ref allowed) && _real.Target is { } real)
         {
             _real = default;
             _aim?.Invoke(null);

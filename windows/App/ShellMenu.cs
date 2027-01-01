@@ -53,6 +53,8 @@ internal static class ShellMenu
     /// <summary>メニューを出さずに、「copy」「delete」などを行う。</summary>
     public static void Do(Window owner, IReadOnlyList<DesktopFolder.Entry> entries, string verb, bool shift)
     {
+        // すべて選んだ時など、ごみ箱が一緒に入っていると、コピーも削除もできなくなるので外す
+        if (verb != "properties" && entries.Any(e => !e.Path.StartsWith("::"))) entries = entries.Where(e => !e.Path.StartsWith("::")).ToList();
         if (Native.Bind(entries.Select(e => e.Path).ToList(), new("3981E225-F559-11D3-8E3A-00C04F6837D5"), typeof(IContextMenu).GUID) is not { } p) return;
         nint menu = Native.EmptyMenu(), plain = Marshal.StringToCoTaskMemAnsi(verb), wide = Marshal.StringToCoTaskMemUni(verb);
         try

@@ -15,9 +15,9 @@ public sealed class Grid
     /// <summary>並べきれない時は、入るまで小さくする。</summary>
     public double Scale { get; } = 1;
 
-    public Grid(double width, double height, int count = 0)
+    public Grid(double width, double height, int count = 0, double scale = 1)
     {
-        (Width, Height) = (width, height);
+        (Width, Height, Scale) = (width, height, scale);
         while (Capacity < count && Scale > 0.4) Scale -= 0.05;
     }
 
@@ -50,6 +50,17 @@ public sealed class Grid
         }
         return result;
     }
+}
+
+/// <summary>「並べ替え」で選べるもの。</summary>
+public enum SortKey { Name, Size, Kind, Changed }
+
+/// <summary>「表示」で選んだアイコンの大きさ。</summary>
+public static class IconSize
+{
+    public const int Normal = 48;
+    /// <summary>大きいアイコンでも、下の名前までマスに収まる割合にする。</summary>
+    public static double Scale(int pixels) => Math.Clamp(1 + (pixels / (double)Normal - 1) * 0.6, 0.7, 2.5);
 }
 
 /// <summary>デスクトップに置くバーの場所。</summary>

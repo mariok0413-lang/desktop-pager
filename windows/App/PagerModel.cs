@@ -16,6 +16,7 @@ internal sealed class PagerModel
     public sealed class Saved
     {
         public bool ShowsBar { get; set; } = true;
+        public int IconPixels { get; set; } = IconSize.Normal;
         public double? BarX { get; set; }
         public double? BarY { get; set; }
         public bool ChecksForUpdates { get; set; } = true;
@@ -73,7 +74,7 @@ internal sealed class PagerModel
     /// <summary>最初のページには、ほかのページに入れたものも見える。</summary>
     public int CountOf(Page page) => page == Board.Pages[0] ? Entries.Count : Items(page).Count;
     public List<Item> Items(Page page) => page.Items.Where(i => Entries.ContainsKey(i.Name)).ToList();
-    public Grid GridFor(Page page) => new(Area.Width, Area.Height, Items(page).Count);
+    public Grid GridFor(Page page) => new(Area.Width, Area.Height, Items(page).Count, IconScale);
 
     public Task Start() => Reload();
 
@@ -109,7 +110,7 @@ internal sealed class PagerModel
         foreach (var name in Pictures.Keys.Where(n => !Entries.ContainsKey(n)).ToList()) Pictures.Remove(name);
         // 今見えているページから先に読む
         var open = Board.Page.Items.Select(i => i.Name).ToHashSet();
-        var size = (int)Math.Ceiling(64 * Scaling);
+        var size = (int)Math.Ceiling(64 * Scaling * Math.Max(1, IconScale));
         // ごみ箱は、空かどうかで絵が変わるので毎回読む
         var wanted = read.Where(e => !Pictures.ContainsKey(e.File.Name) || _pictureDates.GetValueOrDefault(e.File.Name) != (e.Changed, size) || e.File.Name.StartsWith("::"));
         foreach (var some in wanted.OrderByDescending(e => open.Contains(e.File.Name)).Chunk(24).ToList())
@@ -141,7 +142,7 @@ internal sealed class PagerModel
     {
         var next = BoardStore.Copy(Board);
         work(next);
-        next.Settle(count => new Grid(Area.Width, Area.Height, count));
+        next.Settle(count => new Grid(Area.Width, Area.Height, count, IconScale));
         var text = BoardStore.Text(next);
         if (text == BoardStore.Text(Board)) return false;
         Board = next;
@@ -160,6 +161,40 @@ internal sealed class PagerModel
     public void MovePage(Guid id, int place) => Change(b => b.MovePage(id, place));
     public void Move(IReadOnlyList<string> names, Guid id) => Change(b => { foreach (var n in names) b.Move(n, id); });
     public void Put(IReadOnlyList<string> names, Cell cell) { var grid = GridFor(Board.Page); Change(b => b.Put(names, cell, grid)); }
+
+    /// <summary>Windows の「表示」で選んだ大きさに、2ページ目からのアイコンも合わせる。</summary>
+    private double IconScale => IconSize.Scale(_saved.IconPixels);
+
+    public void SetIconPixels(int pixels)
+    {
+        if (pixels <= 0 || pixels == _saved.IconPixels) return;
+        _saved.IconPixels = pixels;
+        SaveSettings();
+        Changed?.Invoke();
+        ReloadSoon();
+    }
+
+    /// <summary>開いているページを並べ替える。エクスプローラーと同じように、ごみ箱など、フォルダー、ファイルの順にまとめる。</summary>
+    public void Arrange(SortKey key, bool backward)
+    {
+        static (long Size, string Kind) Info(DesktopFolder.Entry e) { try { return Directory.Exists(e.Path) ? (-1, "") : (new FileInfo(e.Path).Length, Path.GetExtension(e.Path).ToLowerInvariant()); } catch (Exception x) when (x is IOException or UnauthorizedAccessException or ArgumentException) { return (0, ""); } }
+        var rows = Items(Board.Page).Select(i => (Entry: Entries[i.Name], i.Name)).Select(r => (r.Entry, r.Name, Info: Info(r.Entry), Group: r.Name.StartsWith("::") ? 0 : Directory.Exists(r.Entry.Path) ? 1 : 2)).ToList();
+        Comparison<(DesktopFolder.Entry Entry, string Name, (long Size, string Kind) Info, int Group)> by = (a, b) => key switch
+        {
+            SortKey.Size => a.Info.Size.CompareTo(b.Info.Size),
+            SortKey.Kind => string.Compare(a.Info.Kind, b.Info.Kind, StringComparison.CurrentCultureIgnoreCase),
+            SortKey.Changed => a.Entry.Changed.CompareTo(b.Entry.Changed),
+            _ => 0,
+        };
+        rows.Sort((a, b) =>
+        {
+            if (a.Group != b.Group) return a.Group.CompareTo(b.Group);
+            var n = by(a, b);
+            return n != 0 ? backward ? -n : n : Native.CompareNames(a.Entry.Label, b.Entry.Label) * (key == SortKey.Name && backward ? -1 : 1);
+        });
+        var grid = GridFor(Board.Page);
+        Change(b => b.Arrange(rows.Select(r => r.Name).ToList(), grid));
+    }
 
     // ドラッグ
 

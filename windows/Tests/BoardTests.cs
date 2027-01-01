@@ -181,4 +181,20 @@ public class BoardTests
         Assert.Equal(48, BarPlace.Bottom(48, true, false, 48));
         Assert.Equal(0, BarPlace.Bottom(0, false, true, 48));
     }
+
+    [Fact]
+    public void ArrangesOpenPageInGivenOrder()
+    {
+        var b = new Board { Pages = [new(), new() { Items = [new("b", null, new(3, 3)), new("a", null, new(0, 0)), new("c", null, new(1, 0))] }], Current = 1 };
+        b.Arrange(["c", "a", "b"], new Grid(208, 224));
+        Assert.Equal([new Cell(1, 0), new Cell(0, 1), new Cell(0, 0)], b.Page.Items.Select(i => i.Cell!.Value));
+    }
+
+    [Fact]
+    public void IconSizeFollowsWindows()
+    {
+        Assert.Equal(1, IconSize.Scale(48));
+        Assert.Equal(1.6, IconSize.Scale(96), 3);
+        Assert.Equal(1.6, new Grid(1000, 1000, 1, 1.6).Scale);
+    }
 }

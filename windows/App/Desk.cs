@@ -52,7 +52,16 @@ internal sealed partial class Desk
         Build();
         model.Changed += Refresh;
         edge.Changed += PlaceBar;
-        Native.WatchDesktop(p => Dispatcher.UIThread.Post(() => Pressed(p)));
+        Native.WatchDesktop(p => Dispatcher.UIThread.Post(() => Pressed(p)), isMenu => Dispatcher.UIThread.Post(() => Changing(isMenu)));
+        _look = new(TimeSpan.FromMilliseconds(350), DispatcherPriority.Background, (_, _) => _ = Follow());
+        _look.Stop();
+        _root.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) =>
+        {
+            if (!_model.IsShowing || (e.KeyModifiers & KeyModifiers.Control) == 0 || e.Delta.Y == 0) return;
+            e.Handled = true;
+            _ = Worker.Shell.Run(() => RealIcons.Zoom(e.Delta.Y > 0));
+            Changing(false);
+        });
     }
 
     private void Build()
@@ -113,6 +122,47 @@ internal sealed partial class Desk
         _shape = "";
     }
 
+    // 右クリックの「表示」と「並べ替え」は、隠れている本物のデスクトップに届く。結果を見て、開いているページに写す
+    private readonly DispatcherTimer _look;
+    private RealIcons.Layout? _real;
+    private Guid? _realPage;
+    private bool _isLooking;
+    private DateTime _lookUntil, _menuUntil;
+    private (Guid Page, SortKey Key, bool Backward)? _sorted;
+
+    private void Changing(bool isMenu)
+    {
+        if (!_model.IsShowing) return;
+        _lookUntil = DateTime.UtcNow.AddSeconds(15);
+        if (isMenu) _menuUntil = DateTime.UtcNow.AddSeconds(60);
+        _look.Start();
+    }
+
+    private async Task Follow()
+    {
+        if (!_model.IsShowing || DateTime.UtcNow > _lookUntil && (DateTime.UtcNow > _menuUntil || !Native.IsDesktop(Native.GetForegroundWindow()))) { _look.Stop(); return; }
+        if (_isLooking) return;
+        _isLooking = true;
+        try
+        {
+            var (page, old) = (_model.Board.Page.Id, _real);
+            if (await Worker.Shell.Run(RealIcons.Look) is not { } now || !_model.IsShowing || page != _model.Board.Page.Id) return;
+            _model.SetIconPixels(now.Pixels);
+            if (old is not null && _realPage == page && DateTime.UtcNow < _menuUntil && now.WasSorted(old))
+            {
+                // 同じものを続けて選んだ時は、逆の順にする
+                var natural = now.Key is SortKey.Size or SortKey.Changed;
+                var backward = _sorted is { } s && s.Page == page && s.Key == now.Key ? !s.Backward : natural;
+                _sorted = (page, now.Key, backward);
+                _model.Arrange(now.Key, backward);
+                await Worker.Shell.Run(() => RealIcons.PutBack(old));
+                now = await Worker.Shell.Run(RealIcons.Look);
+            }
+            (_real, _realPage) = (now, page);
+        }
+        finally { _isLooking = false; }
+    }
+
     public void Hide() { if (!_isClosed) _window?.Hide(); }
 
     /// <summary>ほかのアプリが前に出た時に、いちばん後ろへ戻す。</summary>
@@ -153,7 +203,13 @@ internal sealed partial class Desk
         view.Select(_selected);
         _bar.Refresh();
         _bar.IsVisible = _model.ShowsBar;
-        if (_shown != page.Id) Turn(view);
+        if (_shown != page.Id)
+        {
+            Turn(view);
+            // ページを開いた時の、本物の方の大きさと並びを見ておく
+            (_real, _sorted, _lookUntil) = (null, null, DateTime.UtcNow.AddSeconds(2));
+            if (_model.IsShowing) _look.Start();
+        }
         Shape();
     }
 
@@ -472,7 +528,7 @@ internal sealed partial class Desk
             Margin = new(3);
             _picture.Source = picture;
             (_picture.Width, _picture.Height, _picture.Margin) = (56 * scale, 56 * scale, new(0, 8 * scale, 0, 5 * scale));
-            if (_labels[0].Text != label) { foreach (var l in _labels) l.Text = label; ToolTip.SetTip(this, label); AutomationProperties.SetName(this, label); }
+            if (_labels[0].Text != label) { foreach (var l in _labels) l.Text = label; ToolTip.SetTip(this, label); ToolTip.SetPlacement(this, PlacementMode.Bottom); AutomationProperties.SetName(this, label); }
             foreach (var l in _labels) l.FontSize = Math.Max(12.5 * scale, 9);
         }
     }
