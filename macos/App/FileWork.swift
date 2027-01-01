@@ -3,22 +3,46 @@ import AppKit
 /// ファイルへの操作。Finder と同じように、直前の操作を ⌘Z で取り消せる。
 @MainActor
 enum FileWork {
-    private static var undos: [() throws -> Void] = []
+    private enum Step {
+        case moved([(from: URL, to: URL)]) // from にある物を to へ戻す
+        case made([URL])                   // 作った物を片付ける
+    }
+    private static var undos: [Step] = [], redos: [Step] = []
     private static let fm = FileManager.default
 
     static func label(_ url: URL) -> String { fm.displayName(atPath: url.path(percentEncoded: false)) }
     private static func subject(_ urls: [URL]) -> String { urls.count == 1 ? "「\(label(urls[0]))」" : "\(urls.count)項目" }
-    private static func remember(_ work: @escaping () throws -> Void) { undos.append(work); if undos.count > 50 { undos.removeFirst() } }
+    private static func remember(_ step: Step) { redos = []; undos.append(step); if undos.count > 50 { undos.removeFirst() } }
 
     static func undo() {
-        guard let work = undos.popLast() else { return NSSound.beep() }
-        attempt("取り消せませんでした", work)
+        guard let step = undos.popLast() else { return NSSound.beep() }
+        attempt("取り消せませんでした") { redos.append(try reverse(step)) }
+    }
+
+    static func redo() {
+        guard let step = redos.popLast() else { return NSSound.beep() }
+        attempt("やり直せませんでした") { undos.append(try reverse(step)) }
+    }
+
+    /// 逆の操作をして、それをまた逆にするための記録を返す
+    private static func reverse(_ step: Step) throws -> Step {
+        switch step {
+        case .moved(let pairs):
+            for p in pairs { try fm.moveItem(at: p.from, to: p.to) }
+            return .moved(pairs.reversed().map { ($0.to, $0.from) })
+        case .made(let urls):
+            return .moved(try urls.filter { (try? $0.checkResourceIsReachable()) == true }.map { url in
+                var gone: NSURL?
+                try fm.trashItem(at: url, resultingItemURL: &gone)
+                return ((gone as URL?) ?? url, url)
+            })
+        }
     }
 
     /// 上書きしないで元の場所へ戻す
-    private static func moveBack(_ pairs: [(from: URL, to: URL)]) { remember { for p in pairs { try fm.moveItem(at: p.from, to: p.to) } } }
+    private static func moveBack(_ pairs: [(from: URL, to: URL)]) { remember(.moved(pairs)) }
     /// 作った物を片付ける
-    private static func removeLater(_ made: [URL]) { remember { NSWorkspace.shared.recycle(made.filter { (try? $0.checkResourceIsReachable()) == true }) } }
+    private static func removeLater(_ made: [URL]) { remember(.made(made)) }
 
     static func trash(_ urls: [URL]) {
         NSWorkspace.shared.recycle(urls) { moved, error in
@@ -64,6 +88,58 @@ enum FileWork {
         board.clearContents()
         board.writeObjects(urls as [NSURL])
         if !NSPerformService("Finder/Show Info", board) { NSSound.beep() }
+    }
+
+    /// 選んだ物を、新しいフォルダにまとめる
+    static func gather(_ urls: [URL], in folder: URL, _ done: (URL) -> Void) {
+        attempt("新規フォルダを作成できませんでした") {
+            let made = free("項目の入った新規フォルダ", "", in: folder)
+            try fm.createDirectory(at: made, withIntermediateDirectories: false)
+            removeLater([made])
+            var moved: [(from: URL, to: URL)] = []
+            defer { if !moved.isEmpty { moveBack(moved) } }
+            for url in urls {
+                let to = made.appending(path: url.lastPathComponent)
+                try fm.moveItem(at: url, to: to)
+                moved.append((to, url))
+            }
+            done(made)
+        }
+    }
+
+    static func copyPaths(_ urls: [URL]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(urls.map { $0.path(percentEncoded: false) }.joined(separator: "\n"), forType: .string)
+    }
+
+    /// まとめて名前を変える。1つでもぶつかる時は、何も変えない
+    static func renameAll(_ urls: [URL], _ make: (String, Int) -> String) {
+        let pairs = urls.enumerated().map { n, url -> (from: URL, to: URL) in
+            let ext = url.hasDirectoryPath || url.pathExtension.isEmpty ? "" : "." + url.pathExtension
+            let stem = ext.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+            return (url, url.deletingLastPathComponent().appending(path: make(stem, n).replacing("/", with: ":") + ext))
+        }.filter { $0.from.lastPathComponent != $0.to.lastPathComponent }
+        attempt("名前を変更できませんでした") {
+            let names = pairs.map { $0.to.lastPathComponent.lowercased() }
+            guard Set(names).count == names.count, !names.contains(where: { $0.isEmpty || $0.hasPrefix(".") }), !pairs.contains(where: { (try? $0.to.checkResourceIsReachable()) == true }) else { throw CocoaError(.fileWriteFileExists) }
+            var done: [(from: URL, to: URL)] = []
+            defer { if !done.isEmpty { moveBack(done) } }
+            for p in pairs { try fm.moveItem(at: p.from, to: p.to); done.append((p.to, p.from)) }
+        }
+    }
+
+    static func setTags(_ tags: [String], _ urls: [URL]) { attempt("タグを変更できませんでした") { for url in urls { try (url as NSURL).setResourceValue(tags, forKey: .tagNamesKey) } } }
+
+    /// iPhone や iPad で撮った物を保存する
+    static func save(_ board: NSPasteboard, in folder: URL) -> Bool {
+        let kinds: [(NSPasteboard.PasteboardType, String)] = [(.pdf, ".pdf"), (.init("public.jpeg"), ".jpeg"), (.init("public.heic"), ".heic"), (.png, ".png"), (.tiff, ".tiff")]
+        guard let (data, ext) = kinds.lazy.compactMap({ k in board.data(forType: k.0).map { ($0, k.1) } }).first else { return false }
+        attempt("保存できませんでした") {
+            let to = free(ext == ".pdf" ? "書類" : "写真", ext, in: folder)
+            try data.write(to: to, options: .withoutOverwriting)
+            removeLater([to])
+        }
+        return true
     }
 
     static func newFolder(in folder: URL, _ done: (URL) -> Void) {

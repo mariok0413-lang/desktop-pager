@@ -131,6 +131,8 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     var typed: (text: String, time: TimeInterval) = ("", 0)
     /// 名前を変更しているアイコン
     weak var editing: IconView?
+    /// iPhone から読み込んだ物を入れる所
+    var importTo: URL?
     private weak var target: IconView? { didSet { if target !== oldValue { oldValue?.isTarget = false; target?.isTarget = true } } }
 
     init(model: PagerModel, openPanel: @escaping () -> Void) {
@@ -408,7 +410,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     }
 
     /// 前のアプリからキー操作を受け取る。名前の変更中なら、そこで決まる
-    private func takeKeys() {
+    func takeKeys() {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKey()
         window?.makeFirstResponder(self)
@@ -417,6 +419,11 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     func rename(_ name: String) {
         takeKeys()
         shownID.flatMap { pageViews[$0] }?.icon(name)?.edit()
+    }
+
+    /// 選んだ物を、新しいフォルダにまとめる
+    func gather() {
+        FileWork.gather(chosenURLs, in: model.folder.url) { made in follow(made) }
     }
 
     func newFolder(at cell: Cell?) {
@@ -432,17 +439,17 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
 
     func deskMenu(at p: CGPoint) -> NSMenu {
         let cell = model.grid(for: model.board.page).cell(at: CGPoint(x: p.x - origin.x, y: p.y - origin.y))
-        return DeskMenu.make(folder: model.folder.url, sort: { [model] in model.arrange(by: $0) }, newFolder: { [weak self] in self?.newFolder(at: cell) })
+        return DeskMenu.make(desk: self, cell: cell)
     }
 
     func menu(for name: String) -> NSMenu {
-        let menu = NSMenu(), names = [name] + selected.filter { $0 != name }.sorted()
+        let names = [name] + selected.filter { $0 != name }.sorted()
+        let menu = IconMenu.make(names.compactMap(model.url), hasDisk: names.contains { $0.hasPrefix("/") }, desk: self, name: name)
         func add(_ title: String, to menu: NSMenu, _ run: @escaping @MainActor () -> Void) -> NSMenuItem {
             let item = ActionItem(title: title, run: run)
             menu.addItem(item)
             return item
         }
-        IconMenu.fill(menu, urls: names.compactMap(model.url), hasDisk: names.contains { $0.hasPrefix("/") }) { [weak self] in self?.rename(name) }
         let others = model.board.pages.filter { $0.id != model.board.page.id }
         if !others.isEmpty {
             menu.addItem(.separator())
@@ -453,6 +460,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
             }
             move.submenu = list
         }
+        menu.addItem(IconMenu.onFirstPage(["クイックアクション", "フォルダをカスタマイズ…", "Siriに頼む"]) { [model] in model.go(to: 0) })
         return menu
     }
 }
@@ -495,11 +503,11 @@ final class PageView: NSView {
                 let icon = icons[item.name]
                 if let icon {
                     if animated { icon.animator().frame = frame } else { icon.frame = frame }
-                    icon.set(label: entry.label, tags: entry.tags, image: model.pictures[item.name], scale: grid.scale)
+                    icon.set(label: entry.label, tags: entry.tags, isInCloud: entry.isInCloud, image: model.pictures[item.name], scale: grid.scale)
                 } else {
                     let made = IconView(name: item.name, desk: desk)
                     made.frame = frame
-                    made.set(label: entry.label, tags: entry.tags, image: model.pictures[item.name], scale: grid.scale)
+                    made.set(label: entry.label, tags: entry.tags, isInCloud: entry.isInCloud, image: model.pictures[item.name], scale: grid.scale)
                     icons[item.name] = made
                     addSubview(made)
                 }
@@ -580,11 +588,11 @@ final class IconView: NSView, NSTextFieldDelegate {
 
     var pictureFrame: CGRect { picture.frame }
 
-    private var shown: (text: String, tags: [String], scale: CGFloat) = ("", [], 0)
+    private var shown: (text: String, tags: [String], isInCloud: Bool, scale: CGFloat) = ("", [], false, 0)
 
-    func set(label text: String, tags: [String], image: NSImage?, scale: CGFloat) {
-        if shown != (text, tags, scale) {
-            shown = (text, tags, scale)
+    func set(label text: String, tags: [String], isInCloud: Bool, image: NSImage?, scale: CGFloat) {
+        if shown != (text, tags, isInCloud, scale) {
+            shown = (text, tags, isInCloud, scale)
             let style = NSMutableParagraphStyle(), font = NSFont.systemFont(ofSize: max(12 * scale, 9), weight: .medium), all = NSMutableAttributedString()
             style.alignment = .center
             // Finder と同じように、タグの色を名前の前に出す
@@ -594,6 +602,13 @@ final class IconView: NSView, NSTextFieldDelegate {
             }
             if all.length > 0 { all.append(NSAttributedString(string: " ")) }
             all.append(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.white]))
+            // まだ iCloud にだけある物
+            if isInCloud, let cloud = NSImage(systemSymbolName: "icloud.and.arrow.down", accessibilityDescription: "未ダウンロード")?.withSymbolConfiguration(.init(pointSize: max(9 * scale, 7), weight: .medium).applying(.init(paletteColors: [.white]))) {
+                let mark = NSTextAttachment()
+                mark.image = cloud
+                all.append(NSAttributedString(string: " "))
+                all.append(NSAttributedString(attachment: mark))
+            }
             all.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: all.length))
             label.font = font
             label.attributedStringValue = all
@@ -643,13 +658,14 @@ final class IconView: NSView, NSTextFieldDelegate {
     }
 
     override func rightMouseDown(with event: NSEvent) {
+        desk.takeKeys()
         if !desk.selected.contains(name) { desk.selected = [name] }
         showMenu(event)
     }
 
     private func showMenu(_ event: NSEvent) {
         start = nil
-        NSMenu.popUpContextMenu(desk.menu(for: name), with: event, for: self)
+        NSMenu.popUpContextMenu(desk.menu(for: name), with: event, for: desk)
     }
 
     // MARK: 名前の変更

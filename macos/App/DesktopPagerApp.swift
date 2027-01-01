@@ -37,6 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         desktop?.desk.onClick = { [weak self] in self?.showing?.click() }
         finderDrag = FinderDrag(model: model)
         showing?.onReveal = { [weak self] in self?.desktop?.yields = $0 }
+        // 右クリックの「サービス」に、ファイルを渡せるようにする
+        NSApp.registerServicesMenuSendTypes([.fileURL, .init("NSFilenamesPboardType")], returnTypes: [])
         #if DEBUG
         // 確認用。クリックの代わりに、外から同じ動きを起こす
         DistributedNotificationCenter.default().addObserver(forName: .init("DesktopPager.toggle"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.showing?.toggle() } }

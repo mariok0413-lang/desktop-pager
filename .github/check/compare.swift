@@ -1,7 +1,7 @@
 // 使い捨ての Mac の上で、デスクトップの操作を同じ手順で行い、結果を書き出す。
 // 「入れる前」「最初のページ」「2ページ目」の3つで動かし、表にして比べる。ファイルは全部作り物
 import AppKit
-let mode = CommandLine.arguments[1], out = CommandLine.arguments[2], exe = CommandLine.arguments[3] // before / home / page
+let mode = CommandLine.arguments[1], out = CommandLine.arguments[2], exe = CommandLine.arguments[3], only = CommandLine.arguments.dropFirst(4).first ?? "" // before / home / page
 setvbuf(stdout, nil, _IONBF, 0)
 let desk = NSHomeDirectory() + "/Desktop", box = "/tmp/box", fm = FileManager.default
 func pause(_ s: Double) { usleep(UInt32(s * 1e6)) }
@@ -108,11 +108,17 @@ let tests: [(String, () -> String)] = [
     ("まとめてフォルダへ", { click(at("apple.txt")); held = .maskCommand; click(at("bear.txt")); held = []; drag(at("bear.txt"), at("folder1")); return yes(there("folder1/apple.txt") && there("folder1/bear.txt")) }),
     ("フォルダの上で待つと開く", { drag(at("apple.txt"), at("folder1"), hold: 3.5); return yes(finderWindows() == 1) }),
     ("ゴミ箱へドラッグ", { var t = CGPoint.zero; if let d = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first { let l = (ax(AXUIElementCreateApplication(d.processIdentifier), kAXChildrenAttribute) as? [AXUIElement])?.first; for i in l.flatMap({ ax($0, kAXChildrenAttribute) as? [AXUIElement] }) ?? [] where ax(i, kAXSubroleAttribute) as? String == "AXTrashDockItem" { var p = CGPoint.zero, s = CGSize.zero; if let a = ax(i, kAXPositionAttribute), let b = ax(i, kAXSizeAttribute) { AXValueGetValue(a as! AXValue, .cgPoint, &p); AXValueGetValue(b as! AXValue, .cgSize, &s); t = CGPoint(x: p.x + s.width / 2, y: p.y + s.height / 2) } } }; guard t != .zero else { return "ゴミ箱が見つからない" }; drag(at("apple.txt"), t, hold: 0.8); return yes(!there("apple.txt")) }),
+    ("⇧⌘Zでやり直す", { click(at("apple.txt")); key(51, .maskCommand); pause(1.2); key(6, .maskCommand); pause(1.5); let back = there("apple.txt"); key(6, [.maskCommand, .maskShift]); pause(1.5); return yes(back && !there("apple.txt")) }),
+    ("アプリの上へドラッグして開く", { sh("ln -s /System/Applications/TextEdit.app ~/Desktop/TextEdit.app"); pause(3); drag(at("apple.txt"), at("TextEdit.app")); pause(2.5); let ok = windows().contains { $0.name == "TextEdit" && $0.layer == 0 && $0.frame.height > 60 }; return yes(ok && there("apple.txt")) }),
+    ("余白のクリックで選択を外す", { click(at("apple.txt")); let a = copied(); click(blank); let b = copied(); return yes(a == ["apple.txt"] && b.isEmpty) }),
+    ("選択項目から新規フォルダ", { click(at("apple.txt")); held = .maskCommand; click(at("bear.txt")); held = []; key(45, [.maskCommand, .maskControl]); pause(1.5); key(7); key(7); key(36); pause(1.2); return yes(there("xx/apple.txt") && there("xx/bear.txt")) }),
+    ("⌥⌘Cでパス名をコピー", { click(at("apple.txt")); key(8, [.maskCommand, .maskAlternate]); pause(0.4); return yes(NSPasteboard.general.string(forType: .string)?.hasSuffix("/Desktop/apple.txt") == true) }),
+    ("まとめて右クリック", { click(at("apple.txt")); held = .maskCommand; click(at("bear.txt")); held = []; right(at("bear.txt")); shot("many-menu"); let m = menu(); key(53); return m.joined(separator: "、") }),
     ("ウィンドウへドラッグ", { sh("open \(box)"); pause(1.5); _ = finder("set bounds of window 1 to {300, 150, 900, 550}"); pause(0.5); drag(at("apple.txt"), CGPoint(x: 700, y: 450)); return yes(there(box + "/apple.txt") && !there("apple.txt")) }),
-    ("ウィンドウからドラッグ", { try? "x".write(toFile: box + "/inside.txt", atomically: true, encoding: .utf8); sh("open \(box)"); pause(1.5); _ = finder("set bounds of window 1 to {300, 150, 900, 550}"); _ = finder("set current view of window 1 to icon view"); pause(1); let v = finder("get position of item \"inside.txt\" of folder (POSIX file \"/private/tmp/box\" as alias)").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }; shot("window"); guard v.count == 2 else { return "場所が分からない" }; var p = CGPoint(x: 300 + v[0], y: 150 + 52 + v[1]); if p.x < 320 { p.x = 360 }; drag(p, blank); return yes(there("inside.txt")) }),
+    ("ウィンドウからドラッグ", { try? "x".write(toFile: box + "/inside.txt", atomically: true, encoding: .utf8); sh("open \(box)"); pause(1.5); _ = finder("set bounds of window 1 to {300, 150, 900, 550}"); _ = finder("set current view of window 1 to icon view"); pause(1); shot("window"); drag(CGPoint(x: 543, y: 247), CGPoint(x: 1150, y: 700)); return yes(there("inside.txt")) }),
     ("アイコンを動かす", { let a = at("dog.txt"); drag(a, CGPoint(x: 900, y: 500)); pause(0.5); let b = at("dog.txt"); return yes(hypot(b.x - 900, b.y - 500) < 130) }),
-    ("壁紙のクリックでデスクトップを表示", { sh("open -a Calculator"); pause(2); let a = center("Calculator"); click(blank, wait: 2); let b = center("Calculator"); click(blank, wait: 2); return yes(a && !b && center("Calculator")) }),
-    ("キーでデスクトップを表示", { sh("open -a Calculator"); pause(2); typealias D = @convention(c) (CFString, Int32) -> Int32; let d = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: D.self); let a = center("Calculator"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let b = center("Calculator"); shot("spread"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); return yes(a && !b && center("Calculator")) }),
+    ("壁紙のクリックでデスクトップを表示", { sh("open -a Calculator"); pause(2); let a = center("Calculator"); click(blank, wait: 2); let b = center("Calculator"); shot("click"); click(blank, wait: 2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
+    ("キーでデスクトップを表示", { sh("open -a Calculator"); pause(2); typealias D = @convention(c) (CFString, Int32) -> Int32; let d = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: D.self); let a = center("Calculator"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let b = center("Calculator"); shot("spread"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
     ("ミッションコントロール", { sh("open -a Calculator"); pause(1.5); sh("open -a 'Mission Control'"); pause(1.8); let a = windows().contains { $0.name == "WindowManager" && $0.layer == 19 }; key(53); pause(1.5); return yes(a && !windows().contains { $0.name == "WindowManager" && $0.layer == 19 } && center("Calculator")) }),
     ("項目の情報が読み上げ機能に伝わる", { var e: AXUIElement?; let p = at("apple.txt"); AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e); guard let e else { return "できない" }; let t = [kAXTitleAttribute, kAXDescriptionAttribute, kAXFilenameAttribute].compactMap { ax(e, $0) as? String }; return yes(t.contains { $0.contains("apple") }) }),
 ]
@@ -125,7 +131,7 @@ if mode != "before" {
 }
 shot("start")
 var result: [[String]] = []
-for (name, run) in tests {
+for (name, run) in tests where only.isEmpty || name.range(of: only, options: .regularExpression) != nil {
     if let app, !app.isRunning { print("アプリが落ちた：", name); break }
     reset(); let r = autoreleasepool { run() }; held = []
     print(name, "→", r); result.append([name, r])

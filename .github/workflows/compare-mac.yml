@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       runner: { description: "動かす Mac", required: false, default: xcode-27 }
+      only: { description: "この名前の操作だけ", required: false, default: "" }
 
 permissions:
   contents: read
@@ -23,7 +24,8 @@ jobs:
           swiftc -swift-version 5 -o compare .github/check/compare.swift
       - name: 操作する
         timeout-minutes: 11
-        run: mkdir -p shots; sw_vers; ./compare ${{ matrix.mode }} "$PWD/shots" "$PWD/out/Build/Products/Debug/DesktopPager.app/Contents/MacOS/DesktopPager" 2>&1 | tee shots/${{ matrix.mode }}.txt
+        env: { ONLY: "${{ inputs.only }}" }
+        run: mkdir -p shots; sw_vers; ./compare ${{ matrix.mode }} "$PWD/shots" "$PWD/out/Build/Products/Debug/DesktopPager.app/Contents/MacOS/DesktopPager" "$ONLY" 2>&1 | tee shots/${{ matrix.mode }}.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "compare-${{ matrix.mode }}", path: shots, retention-days: 3 }

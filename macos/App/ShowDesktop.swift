@@ -23,6 +23,7 @@ final class ShowDesktop {
     private var cover: CGWindowID?
     private var sawCover = false
     private var isRevealed = false
+    private var bareSince: Date?
     /// Mac の機能を引き取ろうとした回数と、その時刻
     private var tries = (count: 0, last: Date.distantPast)
 
@@ -121,7 +122,15 @@ final class ShowDesktop {
     func toggle() {
         // 壁紙をクリックすると Finder が前に出て、隠した Finder のウィンドウだけ先に戻ることがある。それは「まだ出ている物」に数えない
         let others = Self.apps().filter { $0.bundleIdentifier != Self.finder || !hidden.contains($0) }
+        Self.note("切り替え 出ている=\(isOut) 残り=\(others.map { $0.localizedName ?? "" }) 前=\(NSWorkspace.shared.frontmostApplication?.localizedName ?? "")")
         if isOut, others.isEmpty { showAll() } else { hideAll() }
+    }
+
+    /// 確認の時だけ、動きを書き出す
+    private static func note(_ text: @autoclosure () -> String) {
+        #if DEBUG
+        NSLog("%@", "デスクトップを表示：" + text())
+        #endif
     }
 
     private static let finder = "com.apple.finder"
@@ -147,7 +156,9 @@ final class ShowDesktop {
             for turn in 0..<24 {
                 guard let self, self.isOut, !Task.isCancelled else { return }
                 let rest = Self.apps().filter(self.hidden.contains)
-                if NSApp.isActive || turn > 6 { rest.forEach { $0.hide() } } else { NSApp.activate(ignoringOtherApps: true) }
+                // 「普通のアプリ」になったことが Mac に伝わる前に隠そうとすると、断られて別のアプリが前に出る。少し待ち、前に出ているのを確かめてから隠す
+                if NSWorkspace.shared.frontmostApplication != .current { NSApp.activate(ignoringOtherApps: true) }
+                if turn > 2, NSWorkspace.shared.frontmostApplication == .current || turn > 12 { rest.forEach { $0.hide() } }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
@@ -161,7 +172,7 @@ final class ShowDesktop {
         (hidden, isOut) = ([], false)
         // 奥の物から戻して、重なりの順を保つ
         apps.reversed().forEach { $0.unhide() }
-        if raises { apps.first?.activate() }
+        if raises, let first = apps.first { NSApp.yieldActivation(to: first); first.activate() }
         Task {
             try? await Task.sleep(for: .milliseconds(400))
             if !self.isOut { NSApp.setActivationPolicy(.accessory) }
@@ -199,10 +210,17 @@ final class ShowDesktop {
         if cover != nil { sawCover = true }
         // この目印は「デスクトップを表示」の間だけ出る（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
         let isSystem = windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !Self.isMission(windows)
-        guard cover == nil, isSystem else { return set(cover == nil && sawCover && !Self.isMission(windows) && windows.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }) }
+        guard cover == nil, isSystem else {
+            // 動きの途中でも覆いは消えるので、しばらく続いた時だけ譲る
+            let isBare = cover == nil && sawCover && !Self.isMission(windows) && windows.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }
+            if !isBare { bareSince = nil } else if bareSince == nil { bareSince = .now }
+            return set(bareSince.map { Date.now.timeIntervalSince($0) > 1 } ?? false)
+        }
+        bareSince = nil
         guard Date.now.timeIntervalSince(tries.last) > 0.8 else { return }
         // 指の動きの途中で断られることがあるので、3回まで頼み、それでもだめなら本物の方に譲る
         guard tries.count < 3 else { return set(true) }
+        Self.note("Mac の機能で出た \(tries.count)")
         if tries.count == 0 { toggle() }
         tries = (tries.count + 1, .now)
         System.showDesktop()
@@ -211,6 +229,7 @@ final class ShowDesktop {
     private func set(_ on: Bool) {
         guard on != isRevealed else { return }
         isRevealed = on
+        Self.note("本物に譲る \(on)")
         onReveal(on)
     }
 }

@@ -25,6 +25,9 @@ extension DeskView {
         case ("n", [.command]): NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser)
         case ("n", [.command, .shift]): newFolder(at: nil)
         case ("z", [.command]): FileWork.undo()
+        case ("z", [.command, .shift]): FileWork.redo()
+        case ("c", [.command, .option]) where !urls.isEmpty: FileWork.copyPaths(urls)
+        case ("n", [.command, .control]) where urls.count > 1: gather()
         // デスクトップを選んでいる時に、アプリを終了したり隠したりしない
         case ("q", _), ("w", _), ("h", _), ("m", _): NSSound.beep()
         default: return super.performKeyEquivalent(with: event)
@@ -92,8 +95,12 @@ extension DeskView {
     // MARK: サービスメニュー
 
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
-        (sendType == .fileURL || sendType == .init("NSFilenamesPboardType")) && returnType == nil && !chosenURLs.isEmpty ? self : super.validRequestor(forSendType: sendType, returnType: returnType)
+        // iPhone で撮った写真や、スキャンした書類を受け取れる
+        if sendType == nil, let returnType, NSImage.imageTypes.contains(returnType.rawValue) || returnType == .pdf { return self }
+        return (sendType == .fileURL || sendType == .init("NSFilenamesPboardType")) && returnType == nil && !chosenURLs.isEmpty ? self : super.validRequestor(forSendType: sendType, returnType: returnType)
     }
+
+    @objc func readSelection(from pboard: NSPasteboard) -> Bool { FileWork.save(pboard, in: importTo ?? model.folder.url) }
 
     @objc func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         pboard.clearContents()

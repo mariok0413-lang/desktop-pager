@@ -10,13 +10,14 @@ struct DesktopFolder: Sendable {
         var changed: Date?
         var showsPreview: Bool
         var tags: [String] = []
+        var isInCloud = false
     }
 
     var url = URL.desktopDirectory
     var includesDisks = true
 
     private static let keys: Set<URLResourceKey> = [
-        .localizedNameKey, .fileIdentifierKey, .contentModificationDateKey, .isRegularFileKey, .isAliasFileKey, .isHiddenKey, .tagNamesKey,
+        .localizedNameKey, .fileIdentifierKey, .contentModificationDateKey, .isRegularFileKey, .isAliasFileKey, .isHiddenKey, .tagNamesKey, .ubiquitousItemDownloadingStatusKey,
     ]
 
     /// 許可がない時や読めない時は、エラーにする（空のデスクトップと取り違えないように）
@@ -44,10 +45,12 @@ struct DesktopFolder: Sendable {
         }
     }
 
+    static func isInCloud(_ url: URL) -> Bool { (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]))?.ubiquitousItemDownloadingStatus == .notDownloaded }
+
     private static func entry(_ url: URL, name: String) -> Entry {
         let v = try? url.resourceValues(forKeys: keys)
         return Entry(url: url, label: v?.localizedName ?? url.lastPathComponent, file: DesktopFile(name: name, number: v?.fileIdentifier),
-                     changed: v?.contentModificationDate, showsPreview: v?.isRegularFile == true && v?.isAliasFile != true, tags: v?.tagNames ?? [])
+                     changed: v?.contentModificationDate, showsPreview: v?.isRegularFile == true && v?.isAliasFile != true, tags: v?.tagNames ?? [], isInCloud: v?.ubiquitousItemDownloadingStatus == .notDownloaded)
     }
 
     /// 写真などは中身の縮小、ほかはいつものアイコン。時間がかかることがあるので、画面を動かす所とは別に読む。
