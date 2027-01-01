@@ -1,0 +1,12 @@
+name: 素早いクリックの、Mac 本来の動き（Mac）
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quick:
+    runs-on: xcode-27
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers -productVersion; swiftc -swift-version 5 -o quick .github/check/quick.swift; open -a Calculator; sleep 4; ./quick

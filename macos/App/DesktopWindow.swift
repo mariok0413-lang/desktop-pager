@@ -35,7 +35,9 @@ final class DesktopWindow {
     /// 本物のアイコンが出ている間、二重に見えないように引っ込める
     var yields = false {
         didSet {
-            window.ignoresMouseEvents = yields
+            // window.ignoresMouseEvents は使わない。一度でも指定すると、false に戻した後は透明な所のクリックまで全部受け取り、
+            // 最初のページで本物のデスクトップを押せなくなる。中身ごと隠せば、クリックは後ろへ抜ける
+            desk.isHidden = yields
             NSAnimationContext.runAnimationGroup { $0.duration = 0.15; window.animator().alphaValue = yields ? 0 : 1 }
         }
     }

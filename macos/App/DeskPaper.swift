@@ -17,7 +17,7 @@ final class DeskPaper {
     /// 下敷きを敷いてあるか
     @ObservationIgnored private(set) var isLaid = false
     /// 敷いてあるか、これから敷くところか
-    var isReady: Bool { isLaid || wants && source != .none }
+    var isReady: Bool { source != .none }
     @ObservationIgnored private var windows: [NSWindow] = []
     @ObservationIgnored private var wants = false
     @ObservationIgnored private var isBehind = false
