@@ -179,6 +179,8 @@ final class MenuBarIcon: NSObject {
         edge.clickedIcon()
     }
 
+    private var menuWait: Timer?
+
     private func showMenu() {
         let menu = NSMenu()
         for (n, page) in model.board.pages.enumerated() {
@@ -190,8 +192,19 @@ final class MenuBarIcon: NSObject {
         menu.addItem(.separator())
         menu.addItem(ActionItem(title: model.board.isOn ? "ページ分けをオフ" : "ページ分けをオン") { [model] in model.setOn(!model.board.isOn) })
         menu.addItem(ActionItem(title: "終了") { NSApp.terminate(nil) })
-        item.menu = menu
-        item.button?.performClick(nil)
-        item.menu = nil
+        // 押した出来事の処理が終わってから開く。途中で開くと、ボタンがマウスを放すのを待ち続け、次のクリックを1回飲み込んでしまう
+        let limit = Date.now.addingTimeInterval(0.3)
+        menuWait?.invalidate()
+        let wait = Timer(timeInterval: 0.015, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, NSEvent.pressedMouseButtons == 0 || Date.now > limit else { return }
+                self.menuWait?.invalidate()
+                self.item.menu = menu
+                self.item.button?.performClick(nil)
+                self.item.menu = nil
+            }
+        }
+        RunLoop.main.add(wait, forMode: .common)
+        menuWait = wait
     }
 }
