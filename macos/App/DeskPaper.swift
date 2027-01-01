@@ -118,6 +118,8 @@ final class DeskPaper {
         guard isLaid, let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return }
         let low = Int(CGWindowLevelForKey(.desktopIconWindow)), mine = Set(windows.map(\.windowNumber))
         func number(_ w: [String: Any]) -> Int { w[kCGWindowNumber as String] as? Int ?? 0 }
+        // 全画面のアプリの操作スペースでは、下敷きは画面に出ない
+        guard all.contains(where: { mine.contains(number($0)) }) else { return }
         let last = all.lastIndex { mine.contains(number($0)) }, real = all.firstIndex { ($0[kCGWindowLayer as String] as? Int ?? 0) <= low && !mine.contains(number($0)) }
         let isFine = all.filter { mine.contains(number($0)) }.count == mine.count && (last ?? 0) < (real ?? .max)
         if isFine { return isBehind = false }
