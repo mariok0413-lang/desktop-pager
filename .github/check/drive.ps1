@@ -148,7 +148,9 @@ if ($under -and $free) { Click $free; [M]::Right($free[0], $free[1]); Rest .6; [
 [M]::WinD(); Rest 2.5; Shot 'back'; $r = ($note.Refresh(), $note.MainWindowHandle)[1]; Stop-Process -Id $note.Id -Force -ErrorAction SilentlyContinue; Rest 1
 Get-Process explorer | Stop-Process -Force; Rest 12; if (!(Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Rest 8 }; Shot 'explorer-again'; $q = Find 'パネルを開く'; Check 'エクスプローラーが動き直しても続ける' ([Real]::Hidden() -eq 1 -and [M]::Pid($q[0], $q[1]) -eq $app.Id)
 Stop-Process -Id $app.Id -Force; Rest 4; Shot 'killed'; Check '急に落ちても本物に戻る' ([Real]::Hidden() -eq 0); Check '見張り役も終わる' (!(Get-Process DesktopPager -ErrorAction SilentlyContinue))
-$s = Get-Content "$store\settings.json" -Raw | ConvertFrom-Json; $s.Theme = 'contrast'; $s | ConvertTo-Json | Set-Content "$store\settings.json"
+$s = Get-Content "$store\settings.json" -Raw | ConvertFrom-Json; Check '最初の設定では、動作ログを書かない' (!(Test-Path "$store\log.txt")); $s.Theme = 'contrast'; $s.KeepsLog = $true; $s | ConvertTo-Json | Set-Content "$store\settings.json"
 $app = Start-Process $Exe -PassThru; Rest 7; Shot 'theme-kept'; $c = Tone; Check '起動し直してもテーマが残る' ([Math]::Abs($c[0] - 23) -lt 5 -and [Math]::Abs($c[2] - 28) -lt 5) "$c"; Stop-Process -Id $app.Id -Force; Rest 2
 } catch { "止まった：$_ $($_.InvocationInfo.ScriptLineNumber)"; $script:bad++; Shot 'stopped'; Get-Content "$Out\err.txt" | select -First 20 }
+$log = if (Test-Path "$store\log.txt") { Copy-Item "$store\log.txt" "$Out\action-log.txt"; Get-Content "$store\log.txt" -Raw -Encoding utf8 } else { '' }
+Check '動作ログに出来事が残る' ($log -match '記録を開始' -and $log -match 'パネルを開いた' -and $log -match 'アイコンの画面を表示') "$log"; Check '動作ログに名前が入らない' ($log -notmatch 'sample file')
 "だめだった数 $script:bad"

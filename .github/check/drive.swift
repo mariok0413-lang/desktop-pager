@@ -84,7 +84,16 @@ if ["1", "4"].contains(mode) { paper(0.3); pause(2) }
 print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
 let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
-app.arguments = ["--quiet"]
+// 動作ログは、3番では切ったまま（最初の設定）、ほかではオンにして調べる
+app.arguments = ["--quiet"] + (mode == "3" ? [] : ["-actionLog", "YES"])
+func checkLog() {
+    let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""
+    if mode == "3" { return check("最初の設定では、動作ログを書かない", text.isEmpty) }
+    try? text.write(toFile: out + "/action-log.txt", atomically: true, encoding: .utf8)
+    let names = ((try? FileManager.default.contentsOfDirectory(atPath: root + "/Desktop")) ?? []).filter { $0.count > 3 } + ((board()["pages"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String }.filter { $0.count > 2 && !$0.hasPrefix("ページ") && $0 != "デスクトップ" } + ["Calculator", "計算機"]
+    check("動作ログに出来事が残る", text.contains("記録を開始") && text.contains("ページ "), "\(text.split(separator: "\n").count)行")
+    check("動作ログに名前が入らない", !names.contains { text.contains($0) }, "\(names.filter { text.contains($0) })")
+}
 try! app.run(); pause(7)
 shot("start"); print(state()); check("起動で本物を隠す", until(15) { hidden() == "1" }, hidden())
 for w in windows() { print("窓", w[kCGWindowLayer as String]!, rect(w)) }
@@ -182,7 +191,7 @@ if CommandLine.arguments.last == "4" {
         if hasFrame() { spread(); pause(2) }; now(); print("ページ \(n)", way); ways.append(way)
     }
     check("新しい窓とミッションコントロールが、最初のページと同じ", ways[0] == ways[1])
-    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+    checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 壁紙の最初のクリックだけを、短く試す
 if CommandLine.arguments.last == "3" {
@@ -205,7 +214,7 @@ if CommandLine.arguments.last == "3" {
         pause(0.5); check("メニューを閉じた直後のドラッグ \(n)", opened && windows().contains { isStrip($0) }, "開いた=\(opened)")
         mouse(.leftMouseDragged, from); mouse(.leftMouseUp, from); pause(1)
     }
-    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+    checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 /// ドラッグ中に、画面の上の真ん中に出る一覧
 func isStrip(_ w: [String: Any]) -> Bool { let r = rect(w); return r.minY < 2 && r.width > 200 && r.width < screen.width && r.height > 50 && r.height < 110 && abs(r.midX - screen.midX) < 3 }
@@ -521,4 +530,4 @@ sh("open -a Calculator"); pause(3); click(CGPoint(x: 20, y: screen.height * 0.5)
 check("終了すると、隠したアプリと設定が戻る", hid && onScreen(calc) && hidden() != "1" && sh("defaults read com.apple.WindowManager EnableStandardClickToShowDesktop 2>/dev/null") == "", "\(hid) \(hidden())")
 let app2 = Process(); app2.executableURL = app.executableURL; app2.environment = app.environment; app2.arguments = app.arguments; try! app2.run(); pause(6)
 kill(app2.processIdentifier, SIGKILL); pause(6); shot("killed"); check("急に落ちても本物に戻る", hidden() != "1", hidden())
-print("だめだった数", failed); exit(failed == 0 ? 0 : 1)
+checkLog(); print("だめだった数", failed); exit(failed == 0 ? 0 : 1)

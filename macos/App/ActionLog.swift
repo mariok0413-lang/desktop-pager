@@ -4,7 +4,13 @@ import AppKit
 /// 普段は何も書かない。設定でオンにした間だけ書く。
 /// このコンピューターの中だけに残し、どこにも送らない。ファイル・ページ・アプリの名前や、打った文字は書かない
 enum ActionLog {
-    static let file = URL.applicationSupportDirectory.appending(path: "DesktopPager/log.txt")
+    static let file: URL = {
+        #if DEBUG
+        // 確認用のフォルダで動かしている時は、本当の記録を汚さない
+        if let folder = ProcessInfo.processInfo.environment["DESKTOPPAGER_FOLDER"] { return URL(filePath: folder + "-log.txt") }
+        #endif
+        return URL.applicationSupportDirectory.appending(path: "DesktopPager/log.txt")
+    }()
     private static let key = "actionLog"
     static var isOn: Bool {
         get { UserDefaults.standard.bool(forKey: key) }
@@ -18,8 +24,6 @@ enum ActionLog {
     static func write(_ text: String) {
         #if DEBUG
         NSLog("%@", "動作：" + text)
-        // 確認用のフォルダで動かしている時は、本当の記録を汚さない
-        if ProcessInfo.processInfo.environment["DESKTOPPAGER_FOLDER"] != nil { return }
         #endif
         guard isOn else { return }
         let now = Date.now
