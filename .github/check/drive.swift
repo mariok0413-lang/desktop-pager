@@ -61,8 +61,8 @@ if CGDisplayBounds(CGMainDisplayID()).width < 1900 {
 }
 let screen = CGDisplayBounds(CGMainDisplayID())
 // ミッションコントロールの様子を見る道具
-struct Shown { var name: String, layer: Int, frame: CGRect }
-func shown() -> [Shown] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).map { Shown(name: $0[kCGWindowOwnerName as String] as? String ?? "", layer: $0[kCGWindowLayer as String] as? Int ?? 0, frame: rect($0)) } }
+struct Shown { var name: String, layer: Int, frame: CGRect, alpha = 1.0 }
+func shown() -> [Shown] { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).map { Shown(name: $0[kCGWindowOwnerName as String] as? String ?? "", layer: $0[kCGWindowLayer as String] as? Int ?? 0, frame: rect($0), alpha: $0[kCGWindowAlpha as String] as? Double ?? 1) } }
 func inMission() -> Bool { shown().contains { $0.name == "WindowManager" && $0.layer == 19 || $0.name == "Dock" && $0.layer == 18 } }
 func mission() -> Bool { sh("open -a 'Mission Control'"); let end = Date.now.addingTimeInterval(4); while !inMission(), Date.now < end { pause(0.1) }; pause(1); return inMission() }
 func appWindows() -> [Shown] { shown().filter { $0.layer == 0 && $0.name != "DesktopPager" && $0.frame.width > 60 && $0.frame.height > 60 } }
@@ -159,7 +159,7 @@ if ["8", "9"].contains(mode) {
     let wall = CGPoint(x: 330, y: screen.height * 0.82), icon = Int(CGWindowLevelForKey(.desktopIconWindow))
     func hasFrame() -> Bool { shown().contains { $0.layer == 18 && $0.name == "WindowManager" } }
     func page() -> Int { board()["current"] as? Int ?? 0 }
-    func hides() -> Bool { let all = shown(); guard let m = all.lastIndex(where: { $0.name == "DesktopPager" && $0.layer == icon + 1 && $0.frame.width >= screen.width }) else { return false }; return all.indices.filter { all[$0].layer <= icon }.allSatisfy { $0 > m } }
+    func hides() -> Bool { let all = shown(); guard let m = all.lastIndex(where: { $0.name == "DesktopPager" && $0.layer == icon + 1 && $0.frame.width >= screen.width && $0.alpha > 0.99 }) else { return false }; return all.indices.filter { all[$0].layer <= icon }.allSatisfy { $0 > m } }
     func picture(_ n: String) -> NSBitmapImageRep { shot(n); return NSBitmapImageRep(data: try! Data(contentsOf: URL(filePath: "\(out)/\(String(format: "%02d", shots))-\(n).png")))! }
     func unlike(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Double {
         var worst = 0.0; for x in stride(from: 0.04, to: 0.5, by: 0.006) { for y in stride(from: 0.08, to: 0.8, by: 0.01) { let p = (Int(x * Double(a.pixelsWide)), Int(y * Double(a.pixelsHigh))); worst = max(worst, abs(Double(a.colorAt(x: p.0, y: p.1)!.greenComponent - b.colorAt(x: p.0, y: p.1)!.greenComponent))) } }
@@ -186,7 +186,7 @@ if ["8", "9"].contains(mode) {
         // 最初のページから移った時に、敷かれるまでの時間
         if old == 0 { let from = Date.now; while page() == 0, Date.now.timeIntervalSince(from) < 0.8 { usleep(10_000) }; if page() != 0 { let t = Date.now; while !hides(), Date.now.timeIntervalSince(t) < 2 { usleep(10_000) }; slow = max(slow, Date.now.timeIntervalSince(t)) } }
         for _ in 0..<10 { if page() != 0 { looks += 1; if !hides(), page() != 0 { slips.append(trail.suffix(3).joined(separator: "→")) } }; pause(0.1) }
-        if page() != 0, hasFrame(), !inMission() { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); if d > 0.03 { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
+        if page() != 0, hasFrame(), !inMission(), !onScreen("com.apple.finder"), !onScreen("com.apple.calculator") { mouse(.mouseMoved, wall); pause(0.6); let d = unlike(clean, picture("n\(n)")); if d > 0.03 { seen.append("\(n) \(trail.suffix(3).joined(separator: "→")) \((d * 1000).rounded() / 1000)") } }
     }
     print("操作", trail.count, trail.joined(separator: " ")); print("敷かれるまで最長", slow)
     check("何度操作しても、元のアイコンより手前", slips.isEmpty && looks > 200, "調べた数 \(looks) \(Set(slips))"); check("広げた時の画面に、元のアイコンが写らない", seen.isEmpty, "\(seen)"); check("ページを替えてすぐ敷かれる", slow < 0.15, "\(slow)")

@@ -23,7 +23,6 @@ final class DeskPaper {
     @ObservationIgnored private var isBehind = false
     @ObservationIgnored private var turn = 0
     @ObservationIgnored private var laid: [Plan] = []
-    @ObservationIgnored private var kept: (plans: [Plan], images: [CGImage])?
     @ObservationIgnored private var picker: NSWindow?
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
 
@@ -44,6 +43,7 @@ final class DeskPaper {
     /// 自前のアイコンを出している間だけ敷く
     func show(_ on: Bool) {
         wants = on
+        appear() // 壁紙を調べ直すより先に、まず出し入れする
         refresh()
     }
 
@@ -51,25 +51,24 @@ final class DeskPaper {
     func refresh() {
         let plans = NSScreen.screens.map(Self.plan), next: Source = plans.contains { $0 == nil } || plans.isEmpty ? .none : plans.contains { $0?.isPicked == true } ? .picked : .auto
         if source != next { source = next; ActionLog.write("壁紙の下敷き：\(next)") }
-        if !wants { clear() }
         guard next != .none else { return clear() }
         let ready = plans.compactMap { $0 }
-        // 最初のページにいる間も絵は読んでおき、ページを替えた瞬間から敷けるようにする
-        guard wants ? ready != laid || !isLaid : ready != kept?.plans else { return check() }
+        // 最初のページにいる間も、透明にして敷いておく。ページを替えた瞬間に出せるので、本物のアイコンと重なって見える間がない
+        guard ready != laid else { appear(); return check() }
         turn += 1
-        // 前に読んだ絵のままなら、ページを替えた瞬間から敷ける
-        if let kept, kept.plans == ready { laid = ready; return lay(zip(ready, kept.images).map { ($0, $1) }) }
         let now = turn
         Task {
             let images = await Task.detached { ready.map(Self.load) }.value
             guard now == turn else { return }
             guard !images.contains(where: { $0 == nil }) else { source = .none; return clear() }
-            let found = images.compactMap { $0 }
-            kept = (ready, found)
-            guard wants else { return }
-            lay(zip(ready, found).map { ($0, $1) })
+            lay(zip(ready, images.compactMap { $0 }).map { ($0, $1) })
             laid = ready
         }
+    }
+
+    private func appear() {
+        windows.forEach { $0.alphaValue = wants ? 1 : 0 }
+        isLaid = wants && !windows.isEmpty
     }
 
     private func clear() {
@@ -99,11 +98,12 @@ final class DeskPaper {
             view.layer?.masksToBounds = true
             window.contentView = view
             window.setFrame(plan.frame, display: true)
+            window.alphaValue = wants ? 1 : 0
             window.orderFrontRegardless()
             return window
         }
         old.forEach { $0.orderOut(nil) }
-        isLaid = true
+        appear()
     }
 
     /// 本物のアイコンや覆いより後ろに回っていないかを見る。回っていたら、記録して前へ戻す
