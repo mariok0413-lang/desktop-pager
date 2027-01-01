@@ -76,6 +76,10 @@ final class DesktopWindow {
     }
 
     private func update() {
+        // 本物のアイコンと重なって見えないよう、出す時は下敷きを先に、しまう時は後にする
+        let shows = model.isShowing
+        if shows { DeskPaper.shared.flip(true) }
+        defer { if !shows { DeskPaper.shared.flip(false) } }
         withObservationTracking {
             desk.show(panelOpen: edge.isOpen)
             desk.showsBar = model.showsBar

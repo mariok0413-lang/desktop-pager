@@ -47,6 +47,13 @@ final class DeskPaper {
         refresh()
     }
 
+    /// アイコンを描き替えるのと同時に出し入れする。壁紙は調べ直さない
+    func flip(_ on: Bool) {
+        guard wants != on else { return }
+        wants = on
+        appear()
+    }
+
     /// 壁紙が変わっていないかを見て、変わっていれば敷き直す
     func refresh() {
         let plans = NSScreen.screens.map(Self.plan), next: Source = plans.contains { $0 == nil } || plans.isEmpty ? .none : plans.contains { $0?.isPicked == true } ? .picked : .auto
