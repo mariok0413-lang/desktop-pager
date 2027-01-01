@@ -130,7 +130,7 @@ internal sealed class PagerModel
         var open = Board.Page.Items.Select(i => i.Name).ToHashSet();
         var size = (int)Math.Ceiling(64 * Scaling * Math.Max(1, IconScale));
         // ごみ箱は、空かどうかで絵が変わるので毎回読む
-        var wanted = read.Where(e => !Pictures.ContainsKey(e.File.Name) || _pictureDates.GetValueOrDefault(e.File.Name) != (e.Changed, size) || e.File.Name.StartsWith("::"));
+        var wanted = read.Where(e => !Pictures.ContainsKey(e.File.Name) || _pictureDates.GetValueOrDefault(e.File.Name) != (e.Look, size) || e.File.Name.StartsWith("::"));
         foreach (var some in wanted.OrderByDescending(e => open.Contains(e.File.Name)).Chunk(24).ToList())
         {
             var made = await Worker.Pictures.Run(() => some.Select(e => Native.Picture(e.Path, size)).ToList());
@@ -141,7 +141,7 @@ internal sealed class PagerModel
                 var bitmap = new WriteableBitmap(new PixelSize(p.Width, p.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
                 using (var f = bitmap.Lock()) for (var y = 0; y < p.Height; y++) Marshal.Copy(p.Pixels, y * p.Width * 4, f.Address + y * f.RowBytes, p.Width * 4);
                 Pictures[e.File.Name] = bitmap;
-                _pictureDates[e.File.Name] = (e.Changed, size);
+                _pictureDates[e.File.Name] = (e.Look, size);
             }
             Changed?.Invoke();
         }

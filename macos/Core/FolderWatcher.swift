@@ -1,6 +1,7 @@
 import Foundation
 
 /// フォルダのすぐ下で、物が増えた・減った・中身が変わったことを知らせる。もっと奥の変化は知らせない。
+/// すぐ下のフォルダに色やタグ、アイコンを付けた時は、そのフォルダの名前で知らせが届くので、それも受け取る。
 @MainActor
 final class FolderWatcher {
     private let root: String
@@ -29,7 +30,12 @@ final class FolderWatcher {
     private func receive(_ paths: [String], _ flags: [FSEventStreamEventFlags]) {
         let isReplaced = flags.contains { Int($0) & kFSEventStreamEventFlagRootChanged != 0 }
         let isLost = flags.contains { Int($0) & kFSEventStreamEventFlagMustScanSubDirs != 0 }
-        if isReplaced || isLost || paths.contains(where: { ($0.hasSuffix("/") ? String($0.dropLast()) : $0) == root }) { changed(isReplaced) }
+        if isReplaced || isLost || paths.contains(where: isNear) { changed(isReplaced) }
+    }
+
+    private func isNear(_ path: String) -> Bool {
+        let path = path.hasSuffix("/") ? String(path.dropLast()) : path
+        return path == root || (path as NSString).deletingLastPathComponent == root
     }
 
     deinit {

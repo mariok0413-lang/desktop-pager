@@ -22,6 +22,10 @@ struct FolderWatcherTests {
         try handle.close()
         try await Task.sleep(for: .seconds(1.5))
         #expect(count > 0)
+        count = 0
+        try (dir.appending(path: "中") as NSURL).setResourceValue(["Red"], forKey: .tagNamesKey) // フォルダに色を付ける
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(count > 0)
         withExtendedLifetime(watcher) {}
     }
 }

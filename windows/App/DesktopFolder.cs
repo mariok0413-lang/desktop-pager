@@ -6,7 +6,11 @@ namespace DesktopPager;
 /// <summary>デスクトップにあるものの読み取り。中身は読まず、名前とアイコンだけを使う。</summary>
 internal sealed class DesktopFolder
 {
-    public sealed record Entry(DesktopFile File, string Path, string Label, DateTime Changed);
+    public sealed record Entry(DesktopFile File, string Path, string Label, DateTime Changed)
+    {
+        /// <summary>見た目が変わった時刻。フォルダーに付けたアイコンは、中の desktop.ini に書かれている。</summary>
+        public DateTime Look { get; init; }
+    }
 
     /// <summary>自分のデスクトップと、全員に共通のデスクトップ。Windows は2つを重ねて表示している。</summary>
     // OneDrive などで場所が変わることがあるので、毎回調べる
@@ -37,9 +41,12 @@ internal sealed class DesktopFolder
     }
 
     private static IEnumerable<Entry> Files(string folder, string mark) =>
-        new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden | FileAttributes.System, IgnoreInaccessible = false })
-            .Select(f => new Entry(new(mark + f.Name, Native.Number(f.FullName)), f.FullName, Native.Item(f.FullName) is { } i ? Native.DisplayName(i) ?? f.Name : f.Name, f.LastWriteTimeUtc))
+        // 色やアイコンを付けたフォルダーには「システム」の印が付くことがある。エクスプローラーと同じように、それだけでは隠さない
+        new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = FileAttributes.Hidden, IgnoreInaccessible = false })
+            .Select(f => new Entry(new(mark + f.Name, Native.Number(f.FullName)), f.FullName, Native.Item(f.FullName) is { } i ? Native.DisplayName(i) ?? f.Name : f.Name, f.LastWriteTimeUtc) { Look = f is DirectoryInfo ? Later(f.LastWriteTimeUtc, File.GetLastWriteTimeUtc(Path.Combine(f.FullName, "desktop.ini"))) : f.LastWriteTimeUtc })
             .OrderBy(e => e.File.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    private static DateTime Later(DateTime a, DateTime b) => a > b ? a : b;
 
     /// <summary>増えたり、消えたり、名前や中身が変わったりした時に知らせる。</summary>
     /// <remarks>読み取りのたびに呼ぶ。場所が変わった時や、止まってしまった時だけ作り直す。</remarks>

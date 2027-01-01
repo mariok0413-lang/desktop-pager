@@ -34,6 +34,10 @@ public static class M {
   public static void WinD(){keybd_event(0x5B,0,0,UIntPtr.Zero);Key(0x44);keybd_event(0x5B,0,2,UIntPtr.Zero);}
 }
 '@
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Dress { [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern void SHChangeNotify(int e, uint f, string a, IntPtr b); public static void Tell(string p) { SHChangeNotify(0x2000, 0x1005, p, IntPtr.Zero); SHChangeNotify(0x1000, 0x1005, p, IntPtr.Zero); } }
+'@
 Add-Type -ReferencedAssemblies System.Collections, Microsoft.CSharp, System.Runtime.InteropServices, System.Linq.Expressions, System.Runtime, System.Console -TypeDefinition @'
 using System; using System.Runtime.InteropServices;
 [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)] interface ISvc { [PreserveSig] int QueryService(ref Guid s, ref Guid r, out IntPtr o); }
@@ -89,6 +93,10 @@ function Choose($name, $ours = $name) {
     $e = $UA::FromHandle([IntPtr][M]::Window($p[0], $p[1])).FindFirst($UT::Descendants, (New-Object $UC ($UA::NameProperty), $name)); if ($e) { $r = $e.Current.BoundingRectangle; Click @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) .2; return } }
   "    メニューに $name がない" | Out-Host }
 function Bin { foreach ($n in '::{645FF040-5081-101B-9F08-00AA002F954E}', 'Recycle Bin') { $p = Spot $n; if ($p) { return , $p } }; $null }
+# フォルダーのプロパティの「アイコンの変更」と同じことをする
+function Dress($name, $number) { $ini = "$Desk\$name\desktop.ini"; if (Test-Path $ini) { attrib -h -s $ini }; Set-Content $ini "[.ShellClassInfo]`r`nIconResource=C:\Windows\System32\shell32.dll,$number"; attrib +h +s $ini; attrib +r "$Desk\$name"; [Dress]::Tell("$Desk\$name"); Rest 4 }
+function Look($p) { $m = New-Object Drawing.Bitmap 48, 48; $g = [Drawing.Graphics]::FromImage($m); $g.CopyFromScreen($p[0] - 24, $p[1] - 24, 0, 0, $m.Size); $g.Dispose(); , $m }
+function Differ($x, $y) { $d = 0; foreach ($i in 0..47) { foreach ($j in 0..47) { if ($x.GetPixel($i, $j) -ne $y.GetPixel($i, $j)) { $d++ } } }; $d }
 function Right($p) { [M]::Right($p[0], $p[1]) }
 function Reset {
   Key 27; Key 27; CloseFolders; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -122,6 +130,7 @@ $tests = [ordered]@{
   'Ctrlを押しながらフォルダーへ（コピー）' = { $a = Spot 'apple.txt'; $b = Spot 'folder1'; [M]::Move($a[0], $a[1]); [M]::Down(); [M]::Glide($a[0], $a[1], $b[0], $b[1], 20); [M]::Hold(0x11, $true); Rest .3; [M]::Move($b[0] + 1, $b[1]); Rest .2; [M]::Up(); Rest .3; [M]::Hold(0x11, $false); Rest 1.3; Yes ((There 'folder1\apple.txt') -and (There 'apple.txt')) }
   'まとめてフォルダーへ' = { Click (Spot 'apple.txt'); [M]::Hold(0x11, $true); Click (Spot 'bear.txt'); [M]::Hold(0x11, $false); Drag (Spot 'bear.txt') (Spot 'folder1'); Yes ((There 'folder1\apple.txt') -and (There 'folder1\bear.txt')) }
   'フォルダーを別のフォルダーへドラッグ' = { New-Item -ItemType Directory "$Desk\folder2" | Out-Null; Rest 1.5; Drag (Spot 'folder2') (Spot 'folder1'); Yes ((There 'folder1\folder2') -and !(There 'folder2')) }
+  'フォルダーのアイコンを変える' = { [M]::Move(700, 600); $p = Spot 'folder1'; $one = Look $p; Dress 'folder1' 43; $two = Look $p; Dress 'folder1' 27; $three = Look $p; Shot 'dressed'; "変わった画素 $(Differ $one $two) $(Differ $two $three)" | Out-Host; Yes ((Differ $one $two) -gt 100 -and (Differ $two $three) -gt 100) }
   'Shiftを押しながらフォルダーへ（移動）' = { $a = Spot 'apple.txt'; $b = Spot 'folder1'; [M]::Move($a[0], $a[1]); [M]::Down(); [M]::Glide($a[0], $a[1], $b[0], $b[1], 20); [M]::Hold(0x10, $true); Rest .3; [M]::Move($b[0] + 1, $b[1]); Rest .2; Shot 'over-folder'; [M]::Up(); Rest .3; [M]::Hold(0x10, $false); Rest 1.3; Yes ((There 'folder1\apple.txt') -and !(There 'apple.txt')) }
   '右クリックの「新規作成」' = { Right $blank; Rest 2; Choose 'New'; Rest 1.5; Shot 'new-menu'; Choose 'Folder'; Rest 2.5; Shot 'new-made'; [Windows.Forms.SendKeys]::SendWait('xx{ENTER}'); Rest 1.5; $p = Spot 'xx'; "    置かれた所 $p（右クリックは $blank）" | Out-Host; Yes (There 'xx') }
   '右クリックの「貼り付け」' = { Set-Content "$Box\paste.txt" x; $l = New-Object Collections.Specialized.StringCollection; [void]$l.Add("$Box\paste.txt"); [Windows.Forms.Clipboard]::SetFileDropList($l); Right $blank; Rest 2; Choose 'Paste' '貼り付け'; Rest 2; Yes (There 'paste.txt') }
