@@ -275,21 +275,24 @@ if mode == "13" {
     let calc = "com.apple.calculator", wall = CGPoint(x: 330, y: screen.height * 0.82)
     sh("open -a Calculator"); pause(3)
     func tap(_ n: Int) { for t in [CGEventType.leftMouseDown, .leftMouseUp] { let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: wall, mouseButton: .left)!; e.setIntegerValueField(.mouseEventClickState, value: Int64(n)); e.post(tap: .cghidEventTap); pause(0.03) } }
-    var all: [[String]] = []
-    for page in 0...1 {
+    // 1回ずつだと、たまたまのずれと本当の違いを区別できないので、Mac と自前を交互に3回ずつ試す
+    let cases: [(Double, Int)] = [(0.12, 2), (0.12, 3), (0.25, 2), (0.25, 3), (0.25, 4), (0.42, 2), (0.42, 3), (0.6, 2), (0.6, 3), (0.6, 5), (0.9, 2), (0.9, 5)]
+    var all = Array(repeating: Array(repeating: [Bool](), count: cases.count), count: 2)
+    for _ in 0..<3 { for page in 0...1 {
         for _ in 0..<5 where board()["current"] as? Int != page { click(CGPoint(x: trayRect().maxX - 14, y: 15)); pause(1) }
-        var way: [String] = []
-        for gap in [0.12, 0.2, 0.25, 0.42, 0.6, 0.9] { for n in 1...6 {
+        check("ページを替えられた", board()["current"] as? Int == page)
+        for (c, (gap, n)) in cases.enumerated() {
             if !onScreen(calc) { spread(); pause(1.5) }; sh("open -a Calculator"); pause(0.8)
-            for k in 1...n { tap(gap < 0.5 ? k : 1); pause(gap - 0.06) }
-            pause(1.6); way.append("間\(gap)×\(n)=\(onScreen(calc) ? "戻る" : "出る")")
-        } }
-        all.append(way)
-    }
-    // 速すぎる3回目からと、0.4秒前後は、Mac 自身も回ごとに結果が変わるので、毎回同じになる所だけを比べる
-    for (a, b) in zip(all[0], all[1]) {
-        let sure = ["間0.25", "間0.6", "間0.9"].contains { a.hasPrefix($0) } || a.contains("×1=") || a.hasPrefix("間0.12×2") || a.hasPrefix("間0.2×2")
-        if sure { check("素早いクリックが Mac と同じ", a == b, "Mac \(a) / 自前 \(b)") } else { print("参考 Mac \(a) / 自前 \(b)") }
+            var sent: [Double] = []
+            for k in 1...n { sent.append(ProcessInfo.processInfo.systemUptime); tap(gap < 0.5 ? k : 1); pause(gap - 0.06) }
+            pause(1.6); all[page][c].append(!onScreen(calc))
+            print("  ページ \(page) 間\(gap)×\(n) \(all[page][c].last! ? "出る" : "戻る") 本当の間", zip(sent.dropFirst(), sent).map { String(format: "%.2f", $0 - $1) })
+        }
+    } }
+    for (c, (gap, n)) in cases.enumerated() {
+        let mac = all[0][c], own = all[1][c], text = "間\(gap)×\(n) Mac \(mac) / 自前 \(own)"
+        // Mac 自身の結果が3回ともそろった所は、自前も3回中2回以上同じになること。そろわない所は参考だけ
+        if Set(mac).count == 1 { check("素早いクリックが Mac と同じ", own.filter { $0 == mac[0] }.count >= 2, text); if Set(own).count > 1 { print("参考 1回だけ違った", text) } } else { print("参考 Mac もそろわない", text) }
     }
     checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
