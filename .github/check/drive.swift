@@ -141,12 +141,12 @@ if CommandLine.arguments.last == "4" {
         let file = URL(filePath: root + "/gray\(white).png"); try! gray.representation(using: .png, properties: [:])!.write(to: file)
         do { try NSWorkspace.shared.setDesktopImageURL(file, for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }
     }
-    for (look, white) in [("light", 0.78), ("dark", 0.78), ("light", 0.3), ("dark", 0.3)] {
+    for (look, white) in [("dark", 0.3), ("light", 0.3), ("light", 0.78)] {
         // GitHub の画面では、明るいモードと灰色の壁紙の時にメニューバーが描かれず、押せない。暗い間にページを替えてから測る
         func theme(_ dark: Bool) { sh("osascript -e 'tell application \"System Events\" to tell appearance preferences to set dark mode to \(dark)'"); pause(1.5) }
         var all: [[String: [Double]]] = []; let name = "\(look)・壁紙\(white)"
         for n in [0, 1] {
-            theme(true); paper(white); go(n); check("\(name)：ページ \(n)", board()["current"] as? Int == n); theme(look == "dark"); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
+            theme(true); paper(white); pause(3); shot("menu"); go(n); check("\(name)：ページ \(n)", board()["current"] as? Int == n); theme(look == "dark"); mouse(.mouseMoved, wall); pause(1); let a = picture("\(name)-\(n)-before")
             click(wall); pause(1.2); let b = picture("\(name)-\(n)-out"); let p = profile(a, b); all.append(p)
             print("測定", name, n == 0 ? "本物" : "自前", "左", p["左"]![4], "角", p["左下の角"]![18...22], "枠の持ち主", shown().filter { $0.layer == 18 }.map(\.name))
             check("\(name)：枠の持ち主 \(n)", hasFrame() == (n == 1) && shown().contains { $0.layer == 18 && $0.name == (n == 0 ? "WindowManager" : "DesktopPager") })
