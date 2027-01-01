@@ -93,14 +93,14 @@ final class DesktopWindow {
     }
 }
 
-/// 素早く続けて押した時の数え方。Mac の壁紙のクリックと同じで、すぐ後の2回目だけを無視し、3回目はまた効く
+/// 素早く続けて押した時の数え方。Mac の壁紙のクリックと同じで、最後に効いたクリックから約0.58秒の間は無視する（macOS 27 で36回測った結果）
 @MainActor
 struct ClickPace {
     /// 広がる動きの間は、2回目が自前の画面ではなく Mac の側に届く。どちらに届いても、続けて数える
     static var shared = ClickPace()
     private var last: TimeInterval?
     mutating func acts(_ time: TimeInterval) -> Bool {
-        if let last, time - last < 0.4 { self.last = nil; return false }
+        if let last, time - last < 0.58 { return false }
         last = time
         return true
     }
