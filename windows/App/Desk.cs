@@ -273,9 +273,16 @@ internal sealed partial class Desk
     /// <summary>アイコンを押したら、前のアプリから入力を外す。選んだつもりで Delete を押した時に、エクスプローラーで選んでいた別のファイルが消えるのを防ぐ。</summary>
     private void Focus()
     {
-        // 押されたアイコンの方へキーの行き先が移るので、クリックの処理が終わってから引き取り直す
-        Dispatcher.UIThread.Post(() => { if (Native.GetForegroundWindow() == _focus.Handle()) (_focus.Content as Control)?.Focus(); }, DispatcherPriority.Input);
-        if (Native.IsMine(Native.GetForegroundWindow())) return; // パネルを開いている間は、そのまま
+        Take();
+        // 押されたアイコンの方へキーの行き先が移ることがあるので、クリックの処理が終わってからもう一度確かめる
+        Dispatcher.UIThread.Post(Take, DispatcherPriority.Background);
+    }
+
+    private void Take()
+    {
+        var front = Native.GetForegroundWindow();
+        // パネルや名前の変更を開いている間は、そのまま
+        if (Native.IsMine(front) && front != _handle && front != _focus.Handle()) return;
         if (!_focus.IsVisible)
         {
             (_focus.Width, _focus.Height, _focus.Position) = (1, 1, new(-32000, -32000));
@@ -283,8 +290,15 @@ internal sealed partial class Desk
             _focus.Position = new(-32000, -32000);
             Native.MakeQuiet(_focus, takesFocus: true);
         }
-        Native.SetForegroundWindow(_focus.Handle());
+        if (front != _focus.Handle()) Native.SetForegroundWindow(_focus.Handle());
+        Native.SetFocus(_focus.Handle());
+        (_focus.Content as Control)?.Focus();
+        Note($"入力を受け取る 前={front:x} 後={Native.GetForegroundWindow():x} 自分={_focus.Handle():x} 画面={_handle:x}");
     }
+
+    /// <summary>確認の時だけ、動きを書き出す。</summary>
+    [System.Diagnostics.Conditional("CHECK")]
+    private static void Note(string text) => Console.Error.WriteLine(text);
 
     private void Select(IEnumerable<string> names) { _selected = [.. names]; foreach (var p in _pages.Values) p.Select(_selected); }
 

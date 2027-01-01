@@ -18,7 +18,7 @@ internal sealed partial class Desk
         InputMethod.SetIsInputMethodEnabled(catcher, false);
         _focus.Content = catcher;
         _focus.Activated += (_, _) => catcher.Focus();
-        _focus.KeyDown += (_, e) => e.Handled = Press(e.Key, e.KeyModifiers);
+        _focus.KeyDown += (_, e) => { e.Handled = Press(e.Key, e.KeyModifiers); Note($"キー {e.KeyModifiers} {e.Key} {e.Handled} 選択={_selected.Count}"); };
         _focus.TextInput += (_, e) => { if (e.Text is { Length: > 0 } t && t[0] > ' ') Seek(t); };
         // デスクトップで Alt+F4 を押した時は、Windows の「シャットダウン」の画面を出す
         _focus.Closing += (_, e) =>

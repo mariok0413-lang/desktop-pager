@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: 組み立て
         shell: bash
-        run: mkdir -p shots; (cd windows/Tests && dotnet test --nologo | tail -4); dotnet build windows/DesktopPager.csproj -c Release -o out --nologo > shots/build.txt 2>&1 || { grep -E "error" shots/build.txt | sort -u | cut -c1-260; exit 1; }
+        run: mkdir -p shots; (cd windows/Tests && dotnet test --nologo | tail -4); dotnet build windows/DesktopPager.csproj -c Release -p:DefineConstants=CHECK -o out --nologo > shots/build.txt 2>&1 || { grep -E "error" shots/build.txt | sort -u | cut -c1-260; exit 1; }
       - name: 操作する
         timeout-minutes: 11
         shell: pwsh

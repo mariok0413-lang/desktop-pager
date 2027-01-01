@@ -16,6 +16,7 @@ internal static class Native
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(nint h, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
+    [DllImport("user32.dll")] public static extern nint SetFocus(nint h);
     [DllImport("user32.dll")] public static extern bool IsWindow(nint h);
     [DllImport("user32.dll")] private static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
     /// <summary>「アニメーション効果」の設定。</summary>

@@ -22,6 +22,8 @@ public static class M {
   public static void Click(int x,int y){Move(x,y);Thread.Sleep(80);Down();Up();} public static void Wheel(int d){mouse_event(0x800,0,0,d,UIntPtr.Zero);} public static void Right(int x,int y){Move(x,y);Thread.Sleep(80);mouse_event(8,0,0,0,UIntPtr.Zero);Thread.Sleep(40);mouse_event(16,0,0,0,UIntPtr.Zero);}
   public static void Glide(int a,int b,int c,int d,int n){for(int i=1;i<=n;i++)Move(a+(c-a)*i/n,b+(d-b)*i/n);}
   public static void Key(byte k){keybd_event(k,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,2,UIntPtr.Zero);}
+  [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string c,string n);
+  public static long List(){var v=FindWindowEx(FindWindowEx(IntPtr.Zero,IntPtr.Zero,"Progman",null),IntPtr.Zero,"SHELLDLL_DefView",null);for(var w=IntPtr.Zero;v==IntPtr.Zero&&(w=FindWindowEx(IntPtr.Zero,w,"WorkerW",null))!=IntPtr.Zero;)v=FindWindowEx(w,IntPtr.Zero,"SHELLDLL_DefView",null);return (long)FindWindowEx(v,IntPtr.Zero,"SysListView32",null);}
   public static void Combo(byte[] mods, byte k){foreach(var m in mods)keybd_event(m,0,0,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,(k>=0x21&&k<=0x2E)?1u:0u,UIntPtr.Zero);Thread.Sleep(30);keybd_event(k,0,((k>=0x21&&k<=0x2E)?1u:0u)|2,UIntPtr.Zero);foreach(var m in mods)keybd_event(m,0,2,UIntPtr.Zero);Thread.Sleep(350);}
   public static void Hold(byte k,bool on){keybd_event(k,0,on?0u:2u,UIntPtr.Zero);Thread.Sleep(40);}
   public static void WinD(){keybd_event(0x5B,0,0,UIntPtr.Zero);Key(0x44);keybd_event(0x5B,0,2,UIntPtr.Zero);}
@@ -39,9 +41,8 @@ function Cells { $h = @{}; foreach ($i in 1..10) { try { $b = Get-Content "$stor
 function Spot($name) {
   if ($Mode -eq 'page') { $c = (Cells)[$name]; if (!$c) { return $null }; return , @([int](52 + ($c[0] + .5) * 104), [int](6 + ($c[1] + .35) * 112)) }
   $stem = [IO.Path]::GetFileNameWithoutExtension($name)
-  foreach ($i in 1..8) {
-    $view = $UA::RootElement.FindFirst($UT::Descendants, (New-Object Windows.Automation.AndCondition (New-Object $UC ($UA::ClassNameProperty), 'SysListView32'), (New-Object $UC ($UA::NameProperty), 'Desktop')))
-    if ($view) { $e = $view.FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition) | ? { $_.Current.Name -in $name, $stem } | select -First 1; if ($e) { $r = $e.Current.BoundingRectangle; return , @([int]($r.X + $r.Width / 2), [int]($r.Y + 24)) } }; Rest .3 }
+  foreach ($i in 1..6) {
+    $h = [M]::List(); if ($h -ne 0) { foreach ($e in $UA::FromHandle([IntPtr]$h).FindAll($UT::Children, [Windows.Automation.Condition]::TrueCondition)) { if ($e.Current.Name -in $name, $stem) { $r = $e.Current.BoundingRectangle; return , @([int]($r.X + $r.Width / 2), [int]($r.Y + 24)) } } }; Rest .25 }
   $null
 }
 function Label($name) { $p = Spot $name; if ($Mode -eq 'page') { , @($p[0], ($p[1] + 42)) } else { , @($p[0], ($p[1] + 34)) } }
@@ -54,7 +55,9 @@ function Copied { [Windows.Forms.Clipboard]::Clear(); Key 0x43 $Ctrl; Rest .6; ,
 function There($p) { if ($p -notmatch '^C:') { $p = "$Desk\$p" }; Test-Path $p }
 function Folders { @((New-Object -ComObject Shell.Application).Windows() | ? { $_.LocationURL -or $_.LocationName }).Count }
 function CloseFolders { foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) { try { $w.Quit() } catch { } }; Rest .4 }
-function Menu { Rest 1.6; $i = $UA::RootElement.FindAll($UT::Descendants, (New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem))) | % { $_.Current.Name } | ? { $_ -and $_ -notin 'System', 'File', 'Edit', 'View menu' } | select -Unique; @($i) -join '、' }
+function Menu { Rest 1.8; $q = New-Object $UC ($UA::ControlTypeProperty), ([Windows.Automation.ControlType]::MenuItem); $from = if ($app) { $app.Id } else { 0 }
+  if ($from) { $q2 = New-Object Windows.Automation.AndCondition $q, (New-Object $UC ($UA::ProcessIdProperty), $from); $i = $UA::RootElement.FindAll($UT::Descendants, $q2); if ($i.Count) { $q = $q2 } }
+  $i = $UA::RootElement.FindAll($UT::Descendants, $q) | % { $_.Current.Name } | ? { $_ -and $_ -notin 'System', 'File', 'Edit', 'View menu' } | select -Unique; @($i) -join '、' }
 function Right($p) { [M]::Right($p[0], $p[1]) }
 function Reset {
   Key 27; Key 27; CloseFolders; Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -108,12 +111,12 @@ if ($Mode -ne 'before') {
   $app = Start-Process $Exe '/autostart' -PassThru -RedirectStandardError "$Out\err.txt"; Rest 7
 }
 Shot 'start'; $result = @()
-$at = 0
+$at = 0; $seen = 0
 foreach ($name in $tests.Keys) {
   # 何台かで分けて、同時に進める
   if ([Math]::Floor($at++ * $Parts / $tests.Count) -ne $Part - 1 -or ($Only -and $name -notmatch $Only)) { continue }
   if ($app -and $app.HasExited) { "アプリが落ちた：$name"; Get-Content "$Out\err.txt" | select -First 15; break }
   try { Reset; $r = "$(& $tests[$name])" } catch { $r = "止まった：$_" } finally { [M]::Up(); [M]::Hold(0x11, $false) }
-  "$name → $r"; $result += , @($name, $r); if ($r -match 'できない|止まった') { Shot 'ng' }
+  "$name → $r"; $result += , @($name, $r); if ($r -match 'できない|止まった') { Shot 'ng' }; if ($app) { Get-Content "$Out\err.txt" -ErrorAction SilentlyContinue | select -Skip $seen | select -First 12 | % { "    $_" }; $seen = @(Get-Content "$Out\err.txt" -ErrorAction SilentlyContinue).Count }
 }
 ConvertTo-Json @($result) -Depth 4 | Set-Content "$Out\$Mode-$Part.json"; if ($app -and !$app.HasExited) { Stop-Process -Id $app.Id -Force }; exit 0
