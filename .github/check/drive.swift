@@ -126,7 +126,7 @@ if CommandLine.arguments.last == "3" {
     sh("osascript -e 'tell application id \"com.apple.calculator\" to quit'"); pause(2)
     let from = CGPoint(x: screen.width - 104, y: 82)
     for n in 1...8 {
-        right(from); let opened = find("名前を変更") != nil; key(53); pause([0, 0.3, 0.6, 1][n % 4])
+        right(from); let opened = find("名称変更…") != nil || find("ゴミ箱に入れる") != nil; key(53); pause([0, 0.3, 0.6, 1][n % 4])
         mouse(.mouseMoved, from); mouse(.leftMouseDown, from)
         for i in 1...20 { mouse(.leftMouseDragged, CGPoint(x: from.x - Double(i) * 4, y: from.y + Double(i) * 2)) }
         pause(0.5); check("メニューを閉じた直後のドラッグ \(n)", opened && windows().contains { isStrip($0) }, "開いた=\(opened)")
