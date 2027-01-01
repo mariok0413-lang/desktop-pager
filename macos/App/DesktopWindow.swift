@@ -290,8 +290,14 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     /// 落とすと中に入る物（フォルダ、ディスク、アプリ）が、マウスの下にあるか
     private func receiver(_ sender: any NSDraggingInfo) -> IconView? {
         let p = convert(sender.draggingLocation, from: nil)
-        guard let view = shownID.flatMap({ pageViews[$0] }), let icon = view.icon(at: p), let url = model.url(icon.name), url.hasDirectoryPath, !model.dragging.contains(icon.name), !model.names(in: sender.draggingPasteboard).contains(icon.name) else { return nil }
+        guard let view = shownID.flatMap({ pageViews[$0] }), let icon = view.icon(at: p), let url = model.url(icon.name).map(Self.original), url.hasDirectoryPath, !model.dragging.contains(icon.name), !model.names(in: sender.draggingPasteboard).contains(icon.name) else { return nil }
         return url.pathExtension == "app" || !NSWorkspace.shared.isFilePackage(atPath: url.path(percentEncoded: false)) ? icon : nil
+    }
+
+    /// エイリアスなら、元のフォルダやアプリ
+    private static func original(_ url: URL) -> URL {
+        guard (try? url.resourceValues(forKeys: [.isAliasFileKey]))?.isAliasFile == true else { return url }
+        return (try? URL(resolvingAliasFileAt: url, options: [.withoutUI, .withoutMounting])) ?? url
     }
 
     private func isSameDisk(_ a: URL, _ b: URL) -> Bool {
@@ -305,7 +311,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         // Option を押している間は「コピー」だけ、⌘ と Option なら「エイリアス」だけが残る
         let mask = sender.draggingSourceOperationMask
         target = receiver(sender)
-        if let url = target.flatMap({ model.url($0.name) }), let first = Self.files(sender).first {
+        if let url = target.flatMap({ model.url($0.name) }).map(Self.original), let first = Self.files(sender).first {
             if url.pathExtension == "app" { return mask.contains(.generic) ? .generic : mask.contains(.link) ? .link : .copy }
             return mask.contains(.move) && isSameDisk(first, url) ? .move : mask.contains(.copy) ? .copy : mask.contains(.link) ? .link : []
         }
@@ -318,10 +324,10 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     /// フォルダの上で少し待つと、そのフォルダが開く
     func springLoadingEntered(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions { springs(draggingInfo) }
     func springLoadingUpdated(_ draggingInfo: any NSDraggingInfo) -> NSSpringLoadingOptions { springs(draggingInfo) }
-    private func springs(_ info: any NSDraggingInfo) -> NSSpringLoadingOptions { receiver(info).flatMap { model.url($0.name) }?.pathExtension == "app" || receiver(info) == nil ? .disabled : .enabled }
+    private func springs(_ info: any NSDraggingInfo) -> NSSpringLoadingOptions { receiver(info).flatMap { model.url($0.name) }.map(Self.original)?.pathExtension == "app" || receiver(info) == nil ? .disabled : .enabled }
     func springLoadingHighlightChanged(_ draggingInfo: any NSDraggingInfo) {}
     func springLoadingActivated(_ activated: Bool, draggingInfo: any NSDraggingInfo) {
-        if activated, let url = receiver(draggingInfo).flatMap({ model.url($0.name) }) { NSWorkspace.shared.open(url) }
+        if activated, let url = receiver(draggingInfo).flatMap({ model.url($0.name) }).map(Self.original) { NSWorkspace.shared.open(url) }
     }
 
     private static func files(_ sender: any NSDraggingInfo) -> [URL] { sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [] }
@@ -330,7 +336,7 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         let way = operation(sender), p = convert(sender.draggingLocation, from: nil)
         guard !way.isEmpty else { return false }
         let files = Self.files(sender)
-        if let url = target.flatMap({ model.url($0.name) }), !files.isEmpty {
+        if let url = target.flatMap({ model.url($0.name) }).map(Self.original), !files.isEmpty {
             target = nil
             if url.pathExtension == "app" { NSWorkspace.shared.open(files, withApplicationAt: url, configuration: NSWorkspace.OpenConfiguration()) } else { FileWork.bring(files, into: url, moves: way == .move) }
             return true
@@ -423,17 +429,20 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
 
     /// 選んだ物を、新しいフォルダにまとめる
     func gather() {
-        FileWork.gather(chosenURLs, in: model.folder.url) { made in follow(made) }
+        FileWork.gather(chosenURLs, in: model.folder.url) { made in nameNew(made, at: nil) }
     }
 
     func newFolder(at cell: Cell?) {
-        FileWork.newFolder(in: model.folder.url) { made in
-            model.placeNew(made, at: cell) { [weak self] name in
-                self?.selected = [name]
-                self?.anchor = name
-                // 新しいアイコンが並ぶのを待つ
-                Task { try? await Task.sleep(for: .milliseconds(120)); self?.rename(name) }
-            }
+        FileWork.newFolder(in: model.folder.url) { made in nameNew(made, at: cell) }
+    }
+
+    /// 作ったばかりのフォルダを選び、続けて名前を付けられるようにする
+    private func nameNew(_ made: URL, at cell: Cell?) {
+        model.placeNew(made, at: cell) { [weak self] name in
+            self?.selected = [name]
+            self?.anchor = name
+            // 新しいアイコンが並ぶのを待つ
+            Task { try? await Task.sleep(for: .milliseconds(120)); self?.rename(name) }
         }
     }
 

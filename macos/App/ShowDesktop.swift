@@ -211,6 +211,8 @@ final class ShowDesktop {
         // この目印は「デスクトップを表示」の間だけ出る（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
         let isSystem = windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !Self.isMission(windows)
         guard cover == nil, isSystem else {
+            // 閉じ終わった。次に出た時は、また新しい1回として扱う
+            if Date.now.timeIntervalSince(tries.last) > 1 { tries.count = 0 }
             // 動きの途中でも覆いは消えるので、しばらく続いた時だけ譲る
             let isBare = cover == nil && sawCover && !Self.isMission(windows) && windows.contains { $0.owner == "Finder" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }
             if !isBare { bareSince = nil } else if bareSince == nil { bareSince = .now }

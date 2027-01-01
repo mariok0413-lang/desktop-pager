@@ -78,6 +78,8 @@ func menu() -> [String] {
     return ["読めない"]
 }
 func finderWindows() -> Int { windows().filter { $0.name == "Finder" && $0.layer == 0 && $0.frame.height > 60 }.count }
+/// 電卓の窓が出てくるまで待つ
+func calc() { sh("open -a Calculator"); let end = Date.now.addingTimeInterval(9); while Date.now < end, !center("Calculator") { pause(0.2) }; pause(1) }
 func center(_ n: String) -> Bool { windows().contains { $0.name == n && $0.layer == 0 && $0.frame.height > 60 && screen.insetBy(dx: 60, dy: 60).intersects($0.frame) } }
 func yes(_ b: Bool) -> String { b ? "できる" : "できない" }
 
@@ -117,9 +119,9 @@ let tests: [(String, () -> String)] = [
     ("ウィンドウへドラッグ", { sh("open \(box)"); pause(1.5); _ = finder("set bounds of window 1 to {300, 150, 900, 550}"); pause(0.5); drag(at("apple.txt"), CGPoint(x: 700, y: 450)); return yes(there(box + "/apple.txt") && !there("apple.txt")) }),
     ("ウィンドウからドラッグ", { try? "x".write(toFile: box + "/inside.txt", atomically: true, encoding: .utf8); sh("open \(box)"); pause(1.5); _ = finder("set bounds of window 1 to {300, 150, 900, 550}"); _ = finder("set current view of window 1 to icon view"); pause(1); shot("window"); drag(CGPoint(x: 543, y: 247), CGPoint(x: 1150, y: 700)); return yes(there("inside.txt")) }),
     ("アイコンを動かす", { let a = at("dog.txt"); drag(a, CGPoint(x: 900, y: 500)); pause(0.5); let b = at("dog.txt"); return yes(hypot(b.x - 900, b.y - 500) < 130) }),
-    ("壁紙のクリックでデスクトップを表示", { sh("open -a Calculator"); pause(2); let a = center("Calculator"); click(blank, wait: 2); let b = center("Calculator"); shot("click"); click(blank, wait: 2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
-    ("キーでデスクトップを表示", { sh("open -a Calculator"); pause(2); typealias D = @convention(c) (CFString, Int32) -> Int32; let d = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: D.self); let a = center("Calculator"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let b = center("Calculator"); shot("spread"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
-    ("ミッションコントロール", { sh("open -a Calculator"); pause(1.5); sh("open -a 'Mission Control'"); pause(1.8); let a = windows().contains { $0.name == "WindowManager" && $0.layer == 19 }; key(53); pause(1.5); return yes(a && !windows().contains { $0.name == "WindowManager" && $0.layer == 19 } && center("Calculator")) }),
+    ("壁紙のクリックでデスクトップを表示", { calc(); let a = center("Calculator"); click(blank, wait: 2); let b = center("Calculator"); shot("click"); click(blank, wait: 2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
+    ("キーでデスクトップを表示", { calc(); typealias D = @convention(c) (CFString, Int32) -> Int32; let d = unsafeBitCast(dlsym(dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY), "CoreDockSendNotification"), to: D.self); let a = center("Calculator"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let b = center("Calculator"); shot("spread"); _ = d("com.apple.showdesktop.awake" as CFString, 0); pause(2.2); let c = center("Calculator"); return yes(a && !b && c) + (a && !b && c ? "" : " \(a)\(b)\(c)") }),
+    ("ミッションコントロール", { calc(); sh("open -a 'Mission Control'"); pause(1.8); let a = windows().contains { $0.name == "WindowManager" && $0.layer == 19 }; key(53); pause(1.5); return yes(a && !windows().contains { $0.name == "WindowManager" && $0.layer == 19 } && center("Calculator")) }),
     ("項目の情報が読み上げ機能に伝わる", { var e: AXUIElement?; let p = at("apple.txt"); AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(p.y), &e); guard let e else { return "できない" }; let t = [kAXTitleAttribute, kAXDescriptionAttribute, kAXFilenameAttribute].compactMap { ax(e, $0) as? String }; return yes(t.contains { $0.contains("apple") }) }),
 ]
 reset()
