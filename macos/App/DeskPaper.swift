@@ -127,7 +127,8 @@ final class DeskPaper {
     /// 読むと Mac が許可を求める場所の物も、勝手には読まない
     private static func isReadable(_ file: URL) -> Bool {
         let path = file.resolvingSymlinksInPath().path, home = NSHomeDirectory()
-        guard !path.hasPrefix("/System/Library/CoreServices/"), !path.hasPrefix("/Volumes/"), !["Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage", "Library/Containers"].contains(where: { path.hasPrefix("\(home)/\($0)/") }) else { return false }
+        // 決まった絵は別の場所への近道（リンク）になっているので、たどる前と後の両方を見る
+        guard ![file.path, path].contains(where: { $0.hasPrefix("/System/Library/CoreServices/") || $0.hasPrefix("/System/Library/Wallpapers/") }), !path.hasPrefix("/Volumes/"), !["Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage", "Library/Containers"].contains(where: { path.hasPrefix("\(home)/\($0)/") }) else { return false }
         // 時刻や外観で絵が変わる壁紙は、2枚以上入っている
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return false }
         return CGImageSourceGetCount(source) == 1

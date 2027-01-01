@@ -91,6 +91,8 @@ func doublePaper() {
 }
 if ["1", "4", "5"].contains(mode) { paper(0.3); pause(2) }
 if ["2", "6"].contains(mode) { doublePaper(); pause(2) }
+// 「写真」などの壁紙で、Mac が代わりに返す決まった絵
+if mode == "7" { do { try NSWorkspace.shared.setDesktopImageURL(URL(filePath: "/System/Library/CoreServices/DefaultDesktop.heic"), for: NSScreen.main!, options: [:]) } catch { print("壁紙", error) }; pause(3) }
 print("壁紙のファイル", NSWorkspace.shared.desktopImageURL(for: NSScreen.main!)?.path ?? "なし")
 let app = Process(); app.executableURL = URL(filePath: exe)
 app.environment = ProcessInfo.processInfo.environment.merging(["DESKTOPPAGER_FOLDER": root + "/Desktop", "DESKTOPPAGER_PLAIN_ICONS": "1", "DESKTOPPAGER_REVIEW_URL": "http://127.0.0.1:8765/"]) { $1 }
@@ -203,6 +205,11 @@ if CommandLine.arguments.last == "4" {
     }
     check("新しい窓とミッションコントロールが、最初のページと同じ", ways[0] == ways[1])
     checkLog(); print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
+}
+if mode == "7" {
+    pause(3); let text = (try? String(contentsOfFile: root + "/Desktop-log.txt", encoding: .utf8)) ?? ""
+    check("代わりの絵を、本当の壁紙と思い込まない", text.contains("記録を開始") && !text.contains("壁紙の下敷き：auto"), text)
+    print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 // 同じ操作を、最初のページ（Mac そのまま）と自前のページで行って比べる。6番は、壁紙の絵が分からない時
 if ["5", "6"].contains(mode) {
