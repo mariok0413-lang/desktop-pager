@@ -121,6 +121,17 @@ if CommandLine.arguments.last == "3" {
     right(CGPoint(x: trayRect().midX, y: 15)); check("メニューバーの右クリック", find("終了") != nil); shot("tray-menu"); key(53); pause(0.5); check("Escで閉じる", find("終了") == nil); front(); both("メニューをEscで閉じた後")
     right(CGPoint(x: trayRect().midX, y: 15)); if let q = find("ページ 3") { click(q); pause(1) }; check("メニューからページ 3", board()["current"] as? Int == 2, state()); front(); both("メニューで選んだ後")
     right(CGPoint(x: trayRect().midX, y: 15)); click(CGPoint(x: wall.x, y: wall.y + 40)); pause(1); front(); both("メニューを外のクリックで閉じた後")
+    // アイコンの右クリックメニューを閉じた直後のドラッグ。電卓が前にある時と、そうでない時を交互に
+    while board()["current"] as? Int != 1 { click(CGPoint(x: trayRect().minX + 14, y: 15)); pause(1) }
+    sh("osascript -e 'tell application id \"com.apple.calculator\" to quit'"); pause(2)
+    let from = CGPoint(x: screen.width - 78, y: 200)
+    for n in 1...8 {
+        right(from); let opened = find("名前を変更") != nil; key(53); pause([0, 0.3, 0.6, 1][n % 4])
+        mouse(.mouseMoved, from); mouse(.leftMouseDown, from)
+        for i in 1...20 { mouse(.leftMouseDragged, CGPoint(x: from.x - Double(i) * 4, y: from.y + Double(i) * 2)) }
+        pause(0.5); check("メニューを閉じた直後のドラッグ \(n)", opened && windows().contains { isStrip($0) }, "開いた=\(opened)")
+        mouse(.leftMouseDragged, from); mouse(.leftMouseUp, from); pause(1)
+    }
     print("だめだった数", failed); app.terminate(); pause(1); exit(failed == 0 ? 0 : 1)
 }
 /// ドラッグ中に、画面の上の真ん中に出る一覧
