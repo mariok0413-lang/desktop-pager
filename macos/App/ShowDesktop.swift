@@ -126,6 +126,8 @@ final class ShowDesktop {
     }
 
     /// Mac の「デスクトップを表示」の間だけ出る枠（macOS 27）。全画面のアプリやミッションコントロールの時は出ない
+    static func isSystemOut() -> Bool { isSystemOut(windows()) }
+
     private static func isSystemOut(_ windows: [Window]) -> Bool { windows.contains { $0.owner == "WindowManager" && $0.layer == 18 } && !isMission(windows) }
 
     /// 自前の画面の、何もない所がクリックされた
@@ -277,7 +279,7 @@ final class ShowDesktop {
             follow(windows)
             if Self.isSystemOut(windows) { overlapped() }
         }
-        guard isShowing(), !DeskPaper.shared.isLaid else { (cover, sawCover, bareSince) = (nil, false, nil); return set(false) }
+        guard isShowing(), !DeskPaper.shared.isReady else { (cover, sawCover, bareSince) = (nil, false, nil); return set(false) }
         if let cover, let w = (CGWindowListCreateDescriptionFromArray([NSNumber(value: cover)] as CFArray) as? [[String: Any]])?.first, w[kCGWindowIsOnscreen as String] as? Bool == true { bareSince = nil; return set(false) }
         let all = isOut ? windows : Self.windows()
         cover = all.first { $0.owner == "WindowManager" && $0.layer == Int(CGWindowLevelForKey(.desktopIconWindow)) }?.id
