@@ -84,7 +84,7 @@ function Menu {
 # 開いているメニューの項目を押す。子のメニューは、前に押した項目の左右に出る
 $script:near = $null
 function Choose($name, $ours = $name) {
-  $x = [Windows.Forms.Cursor]::Position; $spots = @(30, 120, 220, 320, -30, -120, -220 | % { $s = $_; 22, -22, 4 | % { , @(($x.X + $s), ($x.Y + $_)) } })
+  $x = [Windows.Forms.Cursor]::Position; $spots = @(30, 120, 220, 320, -30, -120, -220 | % { $s = $_; 22, -22, 4, -90, 90, -180 | % { , @(($x.X + $s), ($x.Y + $_)) } })
   foreach ($p in $spots) { if ([M]::At($p[0], $p[1]) -eq '#32768') { foreach ($q in $name, $ours) { $c = [M]::MenuSpot([M]::Window($p[0], $p[1]), $q); if ($c) { Click $c .2; return } } }; if ([M]::At($p[0], $p[1]) -notlike '*PopupWindowSiteBridge') { continue }
     $e = $UA::FromHandle([IntPtr][M]::Window($p[0], $p[1])).FindFirst($UT::Descendants, (New-Object $UC ($UA::NameProperty), $name)); if ($e) { $r = $e.Current.BoundingRectangle; Click @([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) .2; return } }
   "    メニューに $name がない" | Out-Host }
