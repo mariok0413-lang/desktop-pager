@@ -62,9 +62,8 @@ enum IconMenu {
         objc_setAssociatedObject(menu, &MenuCloser.key, watcher, .OBJC_ASSOCIATION_RETAIN)
         add("タグ…", "tag") { TagEditor.open(urls) }
         menu.addItem(.separator())
+        desk.importTo = folder
         if let folder {
-            desk.importTo = folder
-            menu.addItem(Self.importItem())
             add("フォルダに新規ターミナル") { terminal(folder) }
         }
         return menu
@@ -73,14 +72,6 @@ enum IconMenu {
     static func terminal(_ folder: URL) {
         guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return }
         NSWorkspace.shared.open([folder], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
-    }
-
-    /// 近くの iPhone や iPad がある時だけ、中身を Mac が用意する
-    static func importItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "iPhoneまたはiPadから読み込む", action: nil, keyEquivalent: "")
-        item.identifier = NSMenuItem.importFromDeviceIdentifier
-        item.show(NSImage(systemSymbolName: "iphone", accessibilityDescription: nil))
-        return item
     }
 
     /// ほかのアプリからは出せない項目。黙って消さずに、本物が使える最初のページへ案内する
@@ -140,7 +131,6 @@ enum DeskMenu {
         add("壁紙を変更…") { if let url = URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension") { NSWorkspace.shared.open(url) } }
         menu.addItem(.separator())
         desk.importTo = folder
-        menu.addItem(IconMenu.importItem())
         let list = NSMenu()
         for order in PagerModel.Order.allCases { list.addItem(ActionItem(title: order.rawValue) { model.arrange(by: order) }) }
         menu.addItem(withTitle: "整頓順序", action: nil, keyEquivalent: "").submenu = list

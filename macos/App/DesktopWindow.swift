@@ -65,7 +65,10 @@ final class DesktopWindow {
     private func popMenu(at mouse: NSPoint, before: NSRunningApplication?) {
         defer { isMenuOpen = false }
         let point = desk.convert(window.convertPoint(fromScreen: mouse), from: nil)
-        let isChosen = desk.deskMenu(at: point).popUp(positioning: nil, at: point, in: desk)
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: window.convertPoint(fromScreen: mouse), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        // 写真を受け取れる相手を Mac が見つけられるよう、先にキー操作を受け取る
+        desk.takeKeys()
+        let isChosen = desk.pop(desk.deskMenu(at: point), with: event)
         // 何も選ばずに閉じた時は、使っていたアプリに戻す
         if !isChosen, NSApp.activationPolicy() != .regular { before?.activate() }
     }
@@ -156,6 +159,8 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
     weak var editing: IconView?
     /// iPhone から読み込んだ物を入れる所
     var importTo: URL?
+    /// 写真を受け取れるかどうかを、Mac に聞かれたか（動作ログ用）
+    var wasAsked = false
     private weak var target: IconView? { didSet { if target !== oldValue { oldValue?.isTarget = false; target?.isTarget = true } } }
 
     init(model: PagerModel, openPanel: @escaping () -> Void) {
@@ -436,7 +441,21 @@ final class DeskView: NSView, NSDraggingSource, NSSpringLoadingDestination {
         guard model.isShowing else { return super.rightMouseDown(with: event) }
         takeKeys()
         selected = []
-        NSMenu.popUpContextMenu(deskMenu(at: convert(event.locationInWindow, from: nil)), with: event, for: self)
+        pop(deskMenu(at: convert(event.locationInWindow, from: nil)), with: event)
+    }
+
+    /// 右クリックメニューを出し、何か選ばれたかを返す。
+    /// 「iPhoneまたはiPadから読み込む」は、使える機器が近くにある時だけ Mac が自動で足す。自分で足すと、灰色のまま選べない
+    @discardableResult
+    func pop(_ menu: NSMenu, with event: NSEvent) -> Bool {
+        final class Chosen { var it = false }
+        let chosen = Chosen()
+        wasAsked = false
+        let watch = NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: nil) { _ in chosen.it = true }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        NSMenu.popUpContextMenu(menu, with: event, for: self)
+        ActionLog.write("右クリックメニューを閉じた：選んだ=\(chosen.it) 写真の受け取りを聞かれた=\(wasAsked) iPhoneの項目=\(menu.items.contains { $0.identifier == NSMenuItem.importFromDeviceIdentifier })")
+        return chosen.it
     }
 
     /// アイコンを押した時の選び方
@@ -705,7 +724,7 @@ final class IconView: NSView, NSTextFieldDelegate {
 
     private func showMenu(_ event: NSEvent) {
         start = nil
-        NSMenu.popUpContextMenu(desk.menu(for: name), with: event, for: desk)
+        desk.pop(desk.menu(for: name), with: event)
     }
 
     // MARK: 名前の変更

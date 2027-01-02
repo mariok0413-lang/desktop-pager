@@ -97,7 +97,10 @@ extension DeskView {
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?, returnType: NSPasteboard.PasteboardType?) -> Any? {
         // iPhone で撮った写真や、スキャンした書類を受け取れる
         // 送る側の種類も一緒に聞かれることがあるので、受け取る側だけで答える
-        if let returnType, NSImage.imageTypes.contains(returnType.rawValue) || returnType == .pdf { return self }
+        if let returnType, NSImage.imageTypes.contains(returnType.rawValue) || returnType == .pdf {
+            wasAsked = true
+            return importTo == nil ? nil : self
+        }
         return (sendType == .fileURL || sendType == .init("NSFilenamesPboardType")) && returnType == nil && !chosenURLs.isEmpty ? self : super.validRequestor(forSendType: sendType, returnType: returnType)
     }
 
